@@ -28,4 +28,4 @@ The guard is installed at the CLI process entrypoint and covers its `fetch`, Web
 
 ## Build outputs
 
-Push a `private-vX.Y.Z` tag pointing to a `private` branch commit to run the **private release** workflow. It builds and smoke-tests `opencode-windows-x64.zip` (containing `opencode.exe`) and `opencode.vsix`, then publishes only those two assets in a GitHub Release. Temporary workflow artifacts are also retained for seven days; the VSIX is not published to a marketplace.
+Push a `private-vX.Y.Z` tag pointing to a `private` branch commit to run the **private release** workflow. It builds and smoke-tests the standalone `opencode-windows-x64.exe`, then publishes that executable as the only GitHub Release asset. A temporary workflow artifact is also retained for seven days. The VS Code extension is not included.
