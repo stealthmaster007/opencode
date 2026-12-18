@@ -35,6 +35,7 @@ import { App } from "../app.js"
 import { Flag } from "../flag.js"
 import { Instructions } from "../instructions/index.js"
 import { Mime } from "../mime.js"
+import { ModelRateLimit } from "../model-rate-limit.js"
 import { Pdf } from "../pdf.js"
 import { Permission } from "../permission.js"
 import { PluginHooks } from "../plugin/hooks.js"
@@ -586,9 +587,13 @@ export const layer = Layer.effect(
       const hasHttpHooks =
         (yield* hooks.has("session", "http.request", model.ref.providerID)) ||
         (yield* hooks.has("session", "http.response", model.ref.providerID))
-      const http: StreamOptions["http"] = hasHttpHooks
+      const rpm = model.requestsPerMinute
+      const rateLimitKey = `${model.ref.providerID}:${modelHook.baseURL ?? baseURL}`
+      const http: StreamOptions["http"] = hasHttpHooks || rpm !== undefined
         ? (req, handler) =>
             Effect.gen(function* () {
+              if (rpm !== undefined) yield* ModelRateLimit.pace(rateLimitKey, rpm)
+              if (!hasHttpHooks) return yield* handler(req)
               const request = yield* HttpClientRequest.toWeb(req)
               const before = yield* hooks.trigger("session", "http.request", { ...scope, request, response: undefined })
               const reply = (sent: HttpClientRequest.HttpClientRequest, response: Response) =>
