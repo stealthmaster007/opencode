@@ -19,7 +19,7 @@ Keep this fork on the current upstream `dev` code while carrying a focused priva
 1. Add the process-level egress guard and install it before the CLI loads modules that can open network connections.
 2. Add TUI controls to view, add, and remove user-level allowed hosts, accessible on first use and later.
 3. Ensure scheduled update checks and built-in telemetry/reporting do not send network traffic in this private build.
-4. Add a dedicated, manually dispatched release workflow that builds, packages, and verifies only the Windows x64 TUI and the existing VS Code launcher VSIX.
+4. Add a release workflow that builds and verifies only the Windows x64 TUI and existing VS Code launcher VSIX, then publishes them on `private-v*` tags.
 5. Document how to configure allowed hosts and the remaining network boundaries.
 6. Run focused egress and CLI checks, TUI configuration checks, typecheck/package the VS Code extension, validate the workflow structure, and run a Windows TUI smoke test in CI.
 
@@ -35,4 +35,4 @@ Keep this fork on the current upstream `dev` code while carrying a focused priva
 - Confirm the egress policy allows local/private destinations and explicitly allowlisted provider hosts, rejects unlisted public hosts and metadata targets, and rechecks redirects.
 - Confirm automatic updater/reporting paths are disabled and the CLI still starts and serves local requests.
 - Confirm the VSIX contains the existing terminal-launcher extension and the Windows archive contains `opencode.exe`.
-- Keep the manually dispatched private workflow limited to those two product artifacts; it produces workflow artifacts and does not publish a GitHub release or marketplace extension.
+- Push `private-vX.Y.Z` tags from `private` to publish a GitHub release containing only the Windows TUI archive and VSIX. The workflow also stores temporary build artifacts; it does not publish the VSIX to a marketplace.
