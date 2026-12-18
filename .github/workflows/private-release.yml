@@ -1,15 +1,18 @@
 name: private release
-run-name: "Build private Windows TUI and VS Code extension"
+run-name: "Build and release private Windows TUI and VS Code extension"
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - "private-v*"
 
 concurrency:
   group: private-release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 defaults:
   run:
@@ -17,7 +20,7 @@ defaults:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/private'
+    if: github.ref == 'refs/heads/private' || startsWith(github.ref, 'refs/tags/private-v')
     runs-on: windows-2025
     steps:
       - name: Check out private branch
@@ -92,3 +95,16 @@ jobs:
             sdks/vscode/dist/opencode.vsix
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/private-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#private-v}"
+          gh release create "$GITHUB_REF_NAME" \
+            packages/cli/dist/private-release/opencode-windows-x64.zip \
+            sdks/vscode/dist/opencode.vsix \
+            --verify-tag \
+            --title "OpenCode Private v$version" \
+            --notes "Standalone Windows x64 TUI and the OpenCode VS Code terminal launcher. Supports configurable provider/model request limits via requestsPerMinute."
