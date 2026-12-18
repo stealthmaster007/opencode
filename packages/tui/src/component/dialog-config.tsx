@@ -5,6 +5,7 @@ import { useThemes } from "../context/theme"
 import { useDialog, type DialogContext } from "../ui/dialog"
 import { DialogSelect, DialogSelectChoice } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
+import { DialogEgress } from "./dialog-egress"
 import { DialogThemeList } from "./dialog-theme-list"
 
 type Setting = {
@@ -25,6 +26,8 @@ type Setting = {
   keywords?: readonly string[]
   /** Under the "new-designs" experiment, enter opens this picker instead of cycling. ←/→ still cycle. */
   open?: (dialog: DialogContext) => void
+  /** Opens a management dialog rather than changing a config value. */
+  manageOnly?: boolean
 }
 
 export const settings: Setting[] = [
@@ -394,6 +397,19 @@ export const settings: Setting[] = [
     labels: ["off", "on"],
     keywords: ["debug bar", "developer tools"],
   },
+  {
+    title: "Network access",
+    category: "Privacy",
+    path: ["privacy", "egress"],
+    description: "Manage public provider hosts allowed to connect",
+    default: "manage",
+    values: ["manage"],
+    labels: ["manage"],
+    keywords: ["egress", "allowlist", "network", "provider", "host"],
+    manageOnly: true,
+    open: (dialog) =>
+      dialog.replace(() => <DialogEgress onClose={() => dialog.replace(() => <DialogConfig current="privacy.egress" />)} />),
+  },
 ]
 
 export function settingID(setting: Setting) {
@@ -415,6 +431,7 @@ export function DialogConfig(props: { current?: string }) {
   const [saving, setSaving] = createSignal(false)
 
   const value = (setting: Setting) => {
+    if (setting.manageOnly) return setting.default
     const current = setting.path.reduce<unknown>((result, key) => {
       if (!result || typeof result !== "object") return undefined
       return (result as Record<string, unknown>)[key]
@@ -452,6 +469,7 @@ export function DialogConfig(props: { current?: string }) {
   async function change(direction: number, index = selected()) {
     if (saving()) return
     const setting = settings[index]
+    if (setting.manageOnly) return
     const current = value(setting)
     const choices = values(setting)
     const next = choices
@@ -485,8 +503,9 @@ export function DialogConfig(props: { current?: string }) {
       filterThreshold={0.7}
       onMove={(option) => setSelected(option.value)}
       onSelect={(option) => {
-        const open = settings[option.value].open
-        if (newDesigns() && open) return open(dialog)
+        const setting = settings[option.value]
+        const open = setting.open
+        if (open && (newDesigns() || setting.manageOnly)) return open(dialog)
         void change(1, option.value)
       }}
       footerHints={newDesigns() ? [] : [{ title: "change", label: "←/→" }]}
