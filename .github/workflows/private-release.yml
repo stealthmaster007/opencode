@@ -1,0 +1,94 @@
+name: private release
+run-name: "Build private Windows TUI and VS Code extension"
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: private-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/private'
+    runs-on: windows-2025
+    steps:
+      - name: Check out private branch
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+        with:
+          cache: "false"
+          install-flags: "--os=* --cpu=*"
+
+      - name: Build Windows x64 TUI
+        working-directory: packages/cli
+        env:
+          OPENCODE_TARGET: windows-x64
+        run: bun run build -- --skip-install --skip-web-ui
+
+      - name: Package and smoke-test Windows TUI
+        shell: pwsh
+        run: |
+          $binary = Join-Path $env:GITHUB_WORKSPACE "packages/cli/dist/cli-windows-x64/bin/opencode.exe"
+          if (!(Test-Path -LiteralPath $binary)) { throw "Windows TUI binary was not produced: $binary" }
+
+          $output = Join-Path $env:GITHUB_WORKSPACE "packages/cli/dist/private-release"
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          $archive = Join-Path $output "opencode-windows-x64.zip"
+          Compress-Archive -LiteralPath $binary -DestinationPath $archive -Force
+
+          $unpacked = Join-Path $env:RUNNER_TEMP "private-release-tui-smoke"
+          Expand-Archive -LiteralPath $archive -DestinationPath $unpacked -Force
+          $packagedBinary = Join-Path $unpacked "opencode.exe"
+          if (!(Test-Path -LiteralPath $packagedBinary)) { throw "Archive does not contain opencode.exe" }
+          & $packagedBinary --version
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows TUI failed its version smoke test" }
+
+      - name: Build and package OpenCode VS Code launcher
+        working-directory: sdks/vscode
+        run: |
+          npx --yes @vscode/vsce@4.1.1 package --no-git-tag-version --no-update-package-json --no-dependencies --skip-license --out dist/opencode.vsix
+
+      - name: Verify VSIX contents
+        shell: pwsh
+        run: |
+          $vsix = Join-Path $env:GITHUB_WORKSPACE "sdks/vscode/dist/opencode.vsix"
+          if (!(Test-Path -LiteralPath $vsix)) { throw "VSIX was not produced: $vsix" }
+
+          $zip = Join-Path $env:RUNNER_TEMP "private-release-extension.zip"
+          Copy-Item -LiteralPath $vsix -Destination $zip -Force
+          $unpacked = Join-Path $env:RUNNER_TEMP "private-release-vsix-smoke"
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpacked -Force
+          $manifestPath = Join-Path $unpacked "extension/package.json"
+          $extensionBundle = Join-Path $unpacked "extension/dist/extension.js"
+          if (!(Test-Path -LiteralPath $manifestPath)) { throw "VSIX is missing extension/package.json" }
+          if (!(Test-Path -LiteralPath $extensionBundle)) { throw "VSIX is missing the compiled launcher" }
+
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          if ($manifest.name -ne "opencode" -or $manifest.main -ne "./dist/extension.js") {
+            throw "VSIX does not contain the existing OpenCode launcher extension"
+          }
+          if ($manifest.contributes.commands.command -notcontains "opencode.openTerminal") {
+            throw "VSIX is missing the OpenCode terminal launcher command"
+          }
+
+      - name: Upload the two private build outputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: private-windows-and-vscode
+          path: |
+            packages/cli/dist/private-release/opencode-windows-x64.zip
+            sdks/vscode/dist/opencode.vsix
+          if-no-files-found: error
+          retention-days: 7
