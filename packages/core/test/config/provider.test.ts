@@ -46,11 +46,11 @@ describe("ConfigProviderPlugin.Plugin", () => {
             providers: {
               custom: {
                 package: "@opencode/ai/providers/openai/responses",
-                settings: { compaction: { type: "native" } },
+                settings: { compaction: { type: "native" }, requestsPerMinute: 20 },
                 models: {
                   native: {},
                   local: {
-                    settings: { compaction: { type: "summary" } },
+                    settings: { compaction: { type: "summary" }, requestsPerMinute: 5 },
                     package: "@opencode/ai/providers/openai/chat",
                   },
                   unsupported: { package: "@opencode/ai/providers/openai/chat" },
@@ -67,8 +67,11 @@ describe("ConfigProviderPlugin.Plugin", () => {
       const defaultModel = required(yield* models.get(Provider.ID.make("default"), Model.ID.make("chat")))
       expect(native.settings?.compaction).toEqual({ type: "native" })
       expect(local.settings?.compaction).toEqual({ type: "summary" })
+      expect(native.settings?.requestsPerMinute).toBe(20)
+      expect(local.settings?.requestsPerMinute).toBe(5)
       expect(defaultModel.settings?.compaction).toBeUndefined()
       expect((yield* providers.get(Provider.ID.make("custom")))?.settings?.compaction).toEqual({ type: "native" })
+      expect((yield* providers.get(Provider.ID.make("custom")))?.settings?.requestsPerMinute).toBe(20)
       yield* ModelResolver.fromCatalogModel(native)
       yield* ModelResolver.fromCatalogModel(local)
       yield* ModelResolver.fromCatalogModel(defaultModel)

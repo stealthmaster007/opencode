@@ -119,4 +119,17 @@ describe("Provider", () => {
       reasoningEffort: "high",
     })
   })
+
+  test("inherits and validates requestsPerMinute from provider or model settings", () => {
+    expect(Provider.modelSettings({ requestsPerMinute: 20 })).toEqual({ requestsPerMinute: 20 })
+    expect(Provider.requestsPerMinute({ requestsPerMinute: 20 })).toBe(20)
+    expect(Provider.requestsPerMinute({ requestsPerMinute: 0 })).toBeUndefined()
+    expect(Provider.requestsPerMinute({ requestsPerMinute: 1.5 })).toBeUndefined()
+
+    const settings = Provider.mergeOverlay(
+      { requestsPerMinute: 20 },
+      Provider.modelSettings({ requestsPerMinute: 5 }),
+    )
+    expect(Provider.requestsPerMinute(settings ?? {})).toBe(5)
+  })
 })

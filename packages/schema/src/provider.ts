@@ -87,6 +87,12 @@ export const Tls = Schema.Struct({
 }).annotate({ identifier: "Provider.Tls" })
 export type Tls = typeof Tls.Type
 
+/** Maximum model requests per minute allowed for this provider or model. */
+export const RequestsPerMinute = Schema.Int.check(Schema.isGreaterThan(0)).annotate({
+  identifier: "Provider.RequestsPerMinute",
+})
+export type RequestsPerMinute = typeof RequestsPerMinute.Type
+
 // The named fields are the settings OpenCode reads itself; every other key is a provider option for the provider package.
 export const Settings = Schema.StructWithRest(
   Schema.Struct({
@@ -98,6 +104,7 @@ export const Settings = Schema.StructWithRest(
     transport: Transport.pipe(optional),
     encoding: Encoding.pipe(optional),
     tls: Tls.pipe(optional),
+    requestsPerMinute: RequestsPerMinute.pipe(optional),
   }),
   [Schema.Record(Schema.String, Schema.Any)],
 ).annotate({ identifier: "Provider.Settings" })

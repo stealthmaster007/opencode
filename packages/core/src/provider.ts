@@ -132,6 +132,13 @@ export function tls(settings: Readonly<Record<string, unknown>>) {
   return value?.cert && value.key ? value : undefined
 }
 
+const decodeRequestsPerMinute = Schema.decodeUnknownOption(Provider.RequestsPerMinute)
+
+/** Maximum model requests per minute from provider or model settings; invalid values are dropped. */
+export function requestsPerMinute(settings: Readonly<Record<string, unknown>>) {
+  return Option.getOrUndefined(decodeRequestsPerMinute(settings.requestsPerMinute))
+}
+
 export const Request = Provider.Request
 export type Request = Provider.Request
 
@@ -143,6 +150,9 @@ export type Cache = Provider.Cache
 
 export const Transport = Provider.Transport
 export type Transport = Provider.Transport
+
+export const RequestsPerMinute = Provider.RequestsPerMinute
+export type RequestsPerMinute = typeof RequestsPerMinute.Type
 
 export const Settings = Provider.Settings
 export type Settings = Provider.Settings
