@@ -197,6 +197,31 @@ Both fields can also be set on a model or variant when only part of a provider's
 }
 ```
 
+## Request rate
+
+Set `settings.requestsPerMinute` to limit outbound model HTTP requests to a positive integer within a sliding 60-second
+window. The setting is optional; when omitted, OpenCode does not add a rate limit. A model setting overrides its
+provider setting. Models using the same provider ID and base URL share a limit, and each retry counts as a request.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "acme": {
+      "settings": { "requestsPerMinute": 120 },
+      "models": {
+        "qwen3-coder": {
+          "settings": { "requestsPerMinute": 30 },
+        },
+      },
+    },
+  },
+}
+```
+
+This example allows up to 30 HTTP requests per minute for `acme/qwen3-coder`; other models at the same endpoint use the
+provider limit of 120. Native WebSocket requests are not covered by this HTTP limiter.
+
 ## Timeouts
 
 HTTP requests wait up to five minutes for response headers (ten minutes for Gemini and DeepSeek models) and up to
