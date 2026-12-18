@@ -38,7 +38,12 @@ jobs:
         working-directory: packages/cli
         env:
           OPENCODE_TARGET: windows-x64
-        run: bun run build -- --skip-install --skip-web-ui
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/private-v* ]]; then
+            export OPENCODE_CHANNEL=latest
+            export OPENCODE_VERSION="${GITHUB_REF_NAME#private-v}"
+          fi
+          bun run build -- --skip-install --skip-web-ui
 
       - name: Stage and smoke-test Windows TUI executable
         shell: pwsh
@@ -50,14 +55,32 @@ jobs:
           New-Item -ItemType Directory -Force -Path $output | Out-Null
           $releaseBinary = Join-Path $output "opencode-windows-x64.exe"
           Copy-Item -LiteralPath $binary -Destination $releaseBinary -Force
-          & $releaseBinary --version
+          $versionOutput = & $releaseBinary --version
           if ($LASTEXITCODE -ne 0) { throw "Windows TUI executable failed its version smoke test" }
+          Write-Output $versionOutput
+          if ($env:GITHUB_REF -like "refs/tags/private-v*") {
+            $expectedVersion = $env:GITHUB_REF_NAME.Substring("private-v".Length)
+            if (($versionOutput -join "`n") -notmatch [regex]::Escape($expectedVersion)) {
+              throw "Windows TUI version did not match release tag suffix $expectedVersion"
+            }
+          }
 
-      - name: Upload Windows TUI executable
+          $releaseArchive = Join-Path $output "opencode-windows-x64.zip"
+          Compress-Archive -LiteralPath $releaseBinary -DestinationPath $releaseArchive -CompressionLevel Optimal -Force
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($releaseArchive)
+          try {
+            $entry = $archive.Entries | Where-Object FullName -eq "opencode-windows-x64.exe"
+            if (!$entry -or $entry.Length -eq 0) { throw "ZIP does not contain the Windows TUI executable" }
+          } finally {
+            $archive.Dispose()
+          }
+
+      - name: Upload Windows TUI ZIP
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: private-windows-tui
-          path: packages/cli/dist/private-release/opencode-windows-x64.exe
+          path: packages/cli/dist/private-release/opencode-windows-x64.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -68,7 +91,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#private-v}"
           gh release create "$GITHUB_REF_NAME" \
-            packages/cli/dist/private-release/opencode-windows-x64.exe \
+            packages/cli/dist/private-release/opencode-windows-x64.zip \
             --verify-tag \
             --title "OpenCode Private v$version" \
-            --notes "Standalone Windows x64 TUI executable. Supports configurable provider/model request limits via requestsPerMinute."
+            --notes "ZIP containing the standalone Windows x64 TUI executable. Supports configurable provider/model request limits via requestsPerMinute."

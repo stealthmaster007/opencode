@@ -19,14 +19,15 @@ Keep this fork on the current upstream `dev` code while carrying a focused priva
 1. Add the process-level egress guard and install it before the CLI loads modules that can open network connections.
 2. Add TUI controls to view, add, and remove user-level allowed hosts, accessible on first use and later.
 3. Ensure scheduled update checks and built-in telemetry/reporting do not send network traffic in this private build.
-4. Add a release workflow that builds and smoke-tests only the Windows x64 TUI executable, then publishes it on `private-v*` tags.
+4. Add a release workflow that builds and smoke-tests only the Windows x64 TUI executable, packages it as a ZIP, and publishes the ZIP on `private-v*` tags.
 5. Document how to configure allowed hosts and the remaining network boundaries.
 6. Run focused egress and CLI checks, TUI configuration checks, validate the workflow structure, and run a Windows TUI smoke test in CI.
 
 ## Branch Maintenance
 
-- Keep upstream changes on `dev`; keep private behavior and release configuration on `private`.
-- When `dev` advances, fetch and merge `dev` into `private`, resolve conflicts in the small privacy/release surface, and rerun the focused checks above.
+- Keep `dev` tracking the upstream repository and keep private behavior and release configuration on `private`.
+- To sync upstream, fetch from the configured upstream remote, merge its `dev` into local `dev`, then switch to `private` and merge local `dev` into it. Keep the upstream remote name configurable; `origin` is this fork, not necessarily the upstream repository.
+- Resolve conflicts on `private` without dropping the privacy/release behavior, rerun the focused checks above, and publish only after the Windows TUI build and smoke test pass.
 - Do not merge `opencode-no-telemetry/main` wholesale. Use it as a reference for privacy behavior when upstream code changes.
 - Do not push or publish from this local work unless explicitly requested.
 
@@ -35,4 +36,4 @@ Keep this fork on the current upstream `dev` code while carrying a focused priva
 - Confirm the egress policy allows local/private destinations and explicitly allowlisted provider hosts, rejects unlisted public hosts and metadata targets, and rechecks redirects.
 - Confirm automatic updater/reporting paths are disabled and the CLI still starts and serves local requests.
 - Confirm the Windows x64 TUI executable starts and reports its version.
-- Push `private-vX.Y.Z` tags from `private` to publish a GitHub release containing only `opencode-windows-x64.exe`. The workflow also stores the executable as a temporary artifact.
+- Push `private-vX.Y.Z` tags from `private` to publish a GitHub release containing only `opencode-windows-x64.zip`, which contains the smoke-tested executable. The workflow also stores the ZIP as a temporary artifact.

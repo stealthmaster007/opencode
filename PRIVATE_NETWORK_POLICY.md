@@ -31,4 +31,4 @@ The allowlist controls OpenCode's own network requests only. Child-process netwo
 
 ## Build outputs
 
-Push a `private-vX.Y.Z` tag pointing to a `private` branch commit to run the **private release** workflow. It builds and smoke-tests the standalone `opencode-windows-x64.exe`, then publishes that executable as the only GitHub Release asset. A temporary workflow artifact is also retained for seven days. The VS Code extension is not included.
+Push a `private-vX.Y.Z` tag pointing to a `private` branch commit to run the **private release** workflow. It builds and smoke-tests the standalone `opencode-windows-x64.exe`, packages it as `opencode-windows-x64.zip`, then publishes that ZIP as the only GitHub Release asset. A temporary ZIP workflow artifact is also retained for seven days. The VS Code extension is not included.
