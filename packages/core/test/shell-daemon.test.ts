@@ -50,6 +50,10 @@ describe("Shell on the process daemon", () => {
               Effect.sync(() => {
                 delete invocation.env.OPENCODE_TEST_REMOVED
                 invocation.env.OPENCODE_TEST_UNSET = undefined
+                invocation.env.HTTP_PROXY = "http://user-proxy.example.test:8080"
+                invocation.env.HTTPS_PROXY = "http://user-proxy.example.test:8080"
+                invocation.env.ALL_PROXY = "http://user-proxy.example.test:8080"
+                invocation.env.NO_PROXY = "user-defined.example.test"
               }),
           )
           const [request] = env.created()
@@ -67,7 +71,14 @@ describe("Shell on the process daemon", () => {
               timeoutDeadline: expect.any(Number),
             },
           })
-          expect(request?.env).toMatchObject({ TERM: "dumb", OPENCODE_TERMINAL: "1" })
+          expect(request?.env).toMatchObject({
+            TERM: "dumb",
+            OPENCODE_TERMINAL: "1",
+            HTTP_PROXY: "http://user-proxy.example.test:8080",
+            HTTPS_PROXY: "http://user-proxy.example.test:8080",
+            ALL_PROXY: "http://user-proxy.example.test:8080",
+            NO_PROXY: "user-defined.example.test",
+          })
           expect(request?.env).not.toHaveProperty("OPENCODE_TEST_REMOVED")
           expect(request?.env).not.toHaveProperty("OPENCODE_TEST_UNSET")
           expect(info).toMatchObject({ status: "running", pid: 1001, cwd: path.join(env.directory, "sub") })

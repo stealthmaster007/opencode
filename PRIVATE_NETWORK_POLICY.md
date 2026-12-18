@@ -2,8 +2,9 @@
 
 ## Default behavior
 
-- Loopback, private IPv4/IPv6 ranges, carrier-grade NAT, and internal-only DNS suffixes are reachable without an allowlist entry.
-- Public destinations are blocked unless their hostname or IP is explicitly allowlisted. Cloud metadata destinations are blocked even when a matching allowlist entry exists.
+- For the OpenCode CLI process, loopback, private IPv4/IPv6 ranges, carrier-grade NAT, and internal-only DNS suffixes are reachable without an allowlist entry.
+- Public destinations from the CLI are blocked unless their hostname or IP is explicitly allowlisted. Known cloud metadata hosts and literal metadata IPs are blocked even when allowlisted.
+- Shell commands, MCP servers, and browsers they launch use their normal network access and are not restricted by the CLI allowlist.
 - The CLI does not export OpenTelemetry data or make automatic update checks. Local logs remain available. Update checks and upgrades started explicitly by the user remain available and are subject to the egress policy.
 
 ## Configure from the TUI
@@ -24,7 +25,9 @@ Use one hostname/IP or wildcard per line. Comma-separated entries and `#` commen
 
 ## Enforcement boundary
 
-The guard is installed at the CLI process entrypoint and covers its `fetch`, WebSocket, and Node TCP/HTTP connections, including redirects. It is defense in depth, not a host firewall: direct DNS/UDP APIs, shell commands, package managers, language servers, MCP subprocesses, browser processes, other VS Code extensions, and runtimes that bypass these APIs can make their own connections. Use an operating-system firewall or an egress proxy for strict enforcement, including on Windows.
+The guard is installed at the CLI process entrypoint and covers its `fetch`, WebSocket, and Node TCP/HTTP connections, including redirects. Local shell commands inherit the host's proxy settings unchanged and are not routed through the CLI allowlist proxy. MCP startup and environment are unchanged, and the desktop-owned browser plugin follows its own separate policy.
+
+The allowlist controls OpenCode's own network requests only. Child-process network traffic is outside the in-process guard; this build does not install an OS firewall or sandbox, so shell commands and browsers they launch can access the network according to the host's normal policy.
 
 ## Build outputs
 

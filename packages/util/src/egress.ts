@@ -10,15 +10,15 @@ import path from "node:path"
  * process opens must go to the machine itself, a private network address, an internal-only DNS suffix, or a host
  * listed in `OPENCODE_EGRESS_ALLOW`. Anything else fails before a byte is sent.
  *
- * Hosts are matched by name or IP literal, never by DNS resolution, so the decision does not depend on what a resolver
- * answers and the allowlist reads the same in an audit as it does at runtime. Allowing a host from a provider's
- * `baseURL` automatically would let a repository's `opencode.json` open a route out, so only the environment and the
- * allowlist files can: `egress-allow.txt` in the user's config directory and in the system config directory (for
- * administrators). The files are read for each connection, so additions and revocations take effect immediately.
+ * The in-process guard matches hosts by name or IP literal, never by DNS resolution, so its decision does not depend on
+ * what a resolver answers. Allowing a host from a provider's `baseURL` automatically would let a repository's
+ * `opencode.json` open a route out, so only the environment and allowlist files can: `egress-allow.txt` in the user's
+ * config directory and in the system config directory (for administrators). The files are read for each connection,
+ * so additions and revocations take effect immediately.
  *
  * Covers `fetch`, `WebSocket` and `node:net` sockets, which `node:http`, `node:https` and `node:tls` use in Bun and
- * Node. Child processes (shell commands, language servers, stdio MCP servers) have their own network stack; contain
- * them with a firewall or egress proxy.
+ * Node. Child processes, including shell commands and MCP servers, are outside this in-process guard and retain their
+ * normal network access.
  */
 
 export const variable = "OPENCODE_EGRESS_ALLOW"
