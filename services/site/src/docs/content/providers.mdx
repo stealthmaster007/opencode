@@ -201,7 +201,9 @@ Both fields can also be set on a model or variant when only part of a provider's
 
 Set `settings.requestsPerMinute` to limit outbound model HTTP requests to a positive integer within a sliding 60-second
 window. The setting is optional; when omitted, OpenCode does not add a rate limit. A model setting overrides its
-provider setting. Models using the same provider ID and base URL share a limit, and each retry counts as a request.
+provider setting. Models using the same provider ID, normalized base URL, and effective limit share a bucket; distinct
+limits on the same endpoint use separate buckets so a stricter model does not block faster ones. Waiting for a rate-limit
+slot does not consume the HTTP request timeout, and each retry counts as a request.
 
 ```jsonc title="opencode.jsonc"
 {

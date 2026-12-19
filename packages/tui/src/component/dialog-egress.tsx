@@ -23,7 +23,7 @@ export function DialogEgress(props: { onClose?: () => void }) {
     dialog.replace(() => (
       <DialogPrompt
         title="Allow provider host"
-        subtitle="Only this host or its subdomains will be allowed to connect."
+        subtitle="Only this host (or its subdomains when using *.domain) will be allowed to connect."
         placeholder="api.example.com or *.example.com"
         description={() => (
           <text>Use a hostname or IP address; cloud metadata hosts and the global wildcard are blocked.</text>
@@ -54,6 +54,7 @@ export function DialogEgress(props: { onClose?: () => void }) {
     <DialogSelect
       title="Network access"
       description="Local and private hosts are allowed. Public hosts must be added here; cloud metadata is always blocked."
+      renderFilter={false}
       options={hosts().map((host) => ({ title: host, value: host }))}
       emptyView={<text>No provider hosts are allowlisted. Add one to connect to a hosted model.</text>}
       onCancel={close}

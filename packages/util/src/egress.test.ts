@@ -181,6 +181,62 @@ describe("install", () => {
       body: "payload",
     })
     expect(await replayed.text()).toBe("POST:payload")
+
+    const replayedRequest = await fetch(
+      new Request(new URL("/redirect-307", server.url), {
+        method: "POST",
+        body: "from-request",
+      }),
+    )
+    expect(await replayedRequest.text()).toBe("POST:from-request")
+  })
+
+  test("fails closed on malformed fetch URLs", async () => {
+    await expect(fetch("not a valid url")).rejects.toBeInstanceOf(Egress.BlockedError)
+  })
+
+  test("preserves caller options across redirects", async () => {
+    state.restore()
+    const rawFetch = globalThis.fetch
+    const seen: Record<string, unknown>[] = []
+    globalThis.fetch = Object.assign(
+      async (input: Request | string | URL, init?: RequestInit) => {
+        seen.push({
+          url: input instanceof Request ? input.url : String(input),
+          tls: (init as Record<string, unknown> | undefined)?.tls,
+          proxy: (init as Record<string, unknown> | undefined)?.proxy,
+          timeout: (init as Record<string, unknown> | undefined)?.timeout,
+          credentials: init?.credentials,
+        })
+        if (seen.length === 1) {
+          return new Response(null, { status: 307, headers: { location: "https://allowed.test/final" } })
+        }
+        return new Response("ok")
+      },
+      rawFetch,
+    )
+    const uninstall = Egress.install(["allowed.test"])
+    try {
+      const response = await fetch("https://allowed.test/start", {
+        method: "POST",
+        body: "payload",
+        credentials: "include",
+        ...({ tls: { cert: "CERT", key: "KEY" }, proxy: "http://proxy.corp:8080", timeout: false } as RequestInit),
+      })
+      expect(await response.text()).toBe("ok")
+      expect(seen).toHaveLength(2)
+      expect(seen[1]).toMatchObject({
+        url: "https://allowed.test/final",
+        tls: { cert: "CERT", key: "KEY" },
+        proxy: "http://proxy.corp:8080",
+        timeout: false,
+        credentials: "include",
+      })
+    } finally {
+      uninstall()
+      globalThis.fetch = rawFetch
+      state.restore = Egress.install(["allowed.test"])
+    }
   })
 
   test("rejects a public WebSocket", () => {
@@ -263,5 +319,19 @@ describe("allowlist files", () => {
     expect(configured("llm.corp.example")).toBe(true)
     writeFileSync(Egress.userFile(), "")
     expect(configured("llm.corp.example")).toBe(false)
+  })
+
+  test("reads OPENCODE_EGRESS_ALLOW dynamically after install", () => {
+    const previousEnv = process.env[Egress.variable]
+    delete process.env[Egress.variable]
+    const configured = Egress.configured()
+    try {
+      expect(configured("late-env.example")).toBe(false)
+      process.env[Egress.variable] = "late-env.example"
+      expect(configured("late-env.example")).toBe(true)
+    } finally {
+      if (previousEnv === undefined) delete process.env[Egress.variable]
+      else process.env[Egress.variable] = previousEnv
+    }
   })
 })

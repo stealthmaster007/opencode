@@ -15,10 +15,15 @@ export interface Interface {
 export type HttpHandler = (
   request: HttpClientRequest.HttpClientRequest,
 ) => Effect.Effect<HttpClientResponse.HttpClientResponse, Error>
-export type HttpMiddleware = (
+export type HttpMiddleware = ((
   request: HttpClientRequest.HttpClientRequest,
   handler: HttpHandler,
-) => Effect.Effect<HttpClientResponse.HttpClientResponse, Error>
+) => Effect.Effect<HttpClientResponse.HttpClientResponse, Error>) & {
+  /**
+   * Runs before each HTTP attempt begins its timeout clock (for example, client-side rate-limit pacing).
+   */
+  readonly beforeExecute?: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<void>
+}
 
 export class RequestExecutorService extends Context.Service<RequestExecutorService, Interface>()(
   "@opencode/ai/RequestExecutor",
@@ -69,7 +74,17 @@ export const composeMiddleware = (
 ): HttpMiddleware | undefined => {
   if (outer === undefined) return inner
   if (inner === undefined) return outer
-  return (request, handler) => outer(request, (forwarded) => inner(forwarded, handler))
+  const composed: HttpMiddleware = (request, handler) => outer(request, (forwarded) => inner(forwarded, handler))
+  const outerBefore = outer.beforeExecute
+  const innerBefore = inner.beforeExecute
+  if (outerBefore === undefined && innerBefore === undefined) return composed
+  return Object.assign(composed, {
+    beforeExecute: (request: HttpClientRequest.HttpClientRequest) =>
+      Effect.gen(function* () {
+        if (outerBefore) yield* outerBefore(request)
+        if (innerBefore) yield* innerBefore(request)
+      }),
+  })
 }
 
 /**

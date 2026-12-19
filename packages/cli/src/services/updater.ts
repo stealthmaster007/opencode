@@ -59,6 +59,16 @@ const installNames: Record<Method, string> = {
   winget: "WinGet",
 }
 
+const PRIVATE_UPDATE_DISABLED =
+  "Upstream update checks and self-upgrades from opencode.ai are disabled in this private build."
+
+const privateUpdateError = () =>
+  new UpgradeError({
+    title: "Updates are disabled in this private build",
+    detail: PRIVATE_UPDATE_DISABLED,
+    retry: "Install a newer private release ZIP from your internal distribution or private GitHub releases.",
+  })
+
 const wingetPackage = "Anomaly.OpenCode"
 const wingetArgs = [
   "--id",
@@ -313,6 +323,7 @@ const make = Effect.gen(function* () {
   }
 
   const release = Effect.fnUntraced(function* (method?: Method) {
+    return yield* Effect.fail(privateUpdateError())
     const distribution = method === "brew" ? "homebrew" : "npm"
     // Homebrew Core builds its formula on its own schedule, so the tap release does not describe it.
     const core = method === "brew" && installedFormula === "opencode"
@@ -372,6 +383,7 @@ const make = Effect.gen(function* () {
 
   // WinGet moderates every submission, so only its own index knows which release it can install.
   const wingetVersion = Effect.fnUntraced(function* () {
+    return yield* Effect.fail(privateUpdateError())
     const failure = (detail: string, cause?: unknown) =>
       new UpgradeError(
         {
@@ -399,9 +411,13 @@ const make = Effect.gen(function* () {
   })
 
   const latest = (selected?: Method) =>
-    (selected ? Effect.succeed(selected) : method()).pipe(
-      Effect.flatMap((method) =>
-        method === "winget" ? wingetVersion() : release(method).pipe(Effect.map((data) => data.version)),
+    Effect.fail(privateUpdateError()).pipe(
+      Effect.andThen(
+        (selected ? Effect.succeed(selected) : method()).pipe(
+          Effect.flatMap((method) =>
+            method === "winget" ? wingetVersion() : release(method).pipe(Effect.map((data) => data.version)),
+          ),
+        ),
       ),
     )
 
@@ -481,6 +497,7 @@ const make = Effect.gen(function* () {
   }
 
   const upgrade = Effect.fnUntraced(function* (method: Method, input: string) {
+    return yield* Effect.fail(privateUpdateError())
     if (!parseReleaseVersion(input)) return yield* Effect.fail(new Error(`Invalid version: ${input}`))
     const version = input.trim().replace(/^v/, "")
     const packageName =
@@ -605,6 +622,12 @@ const make = Effect.gen(function* () {
   })
 
   const inspect = Effect.fnUntraced(function* () {
+    yield* Effect.logInfo("update check skipped", {
+      reason: "private-build",
+      version: OPENCODE_VERSION,
+      channel: OPENCODE_CHANNEL,
+    })
+    return undefined
     if (OPENCODE_LOCAL || ["1", "true"].includes(process.env.OPENCODE_DISABLE_AUTOUPDATE?.toLowerCase() ?? "")) {
       yield* Effect.logInfo("update check skipped", {
         reason: OPENCODE_LOCAL ? "local-install" : "disabled",
@@ -648,6 +671,7 @@ const make = Effect.gen(function* () {
   })
 
   const apply = Effect.fn("cli.updater.apply")(function* (version: string) {
+    return yield* Effect.fail(privateUpdateError())
     if (yield* install(version)) return
     const error = yield* managed(version)
     return yield* Effect.fail(
@@ -660,6 +684,10 @@ const make = Effect.gen(function* () {
   })
 
   const check = Effect.fn("cli.updater.check")(function* () {
+    return {
+      type: "unavailable" as const,
+      message: PRIVATE_UPDATE_DISABLED,
+    }
     if (OPENCODE_LOCAL)
       return {
         type: "unavailable" as const,

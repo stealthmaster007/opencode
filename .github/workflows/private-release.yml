@@ -34,6 +34,13 @@ jobs:
           cache: "false"
           install-flags: "--os=* --cpu=*"
 
+      - name: Run private-branch tests
+        run: |
+          (cd packages/util && bun test --only-failures src/egress.test.ts)
+          (cd packages/ai && bun test --timeout 30000 --only-failures test/executor.test.ts)
+          (cd packages/core && bun run test test/model-rate-limit.test.ts test/provider.test.ts test/config/provider.test.ts test/shell-daemon.test.ts)
+          (cd packages/cli && bun test --only-failures --timeout 30000 test/upgrade.test.ts)
+
       - name: Build Windows x64 TUI
         working-directory: packages/cli
         env:
@@ -76,11 +83,21 @@ jobs:
             $archive.Dispose()
           }
 
-      - name: Upload Windows TUI ZIP
+          $checksumFile = Join-Path $output "SHA256SUMS.txt"
+          $checksumLines = @($releaseArchive, $releaseBinary) | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $([System.IO.Path]::GetFileName($_))"
+          }
+          Set-Content -LiteralPath $checksumFile -Value $checksumLines -Encoding ascii
+          Get-Content -LiteralPath $checksumFile
+
+      - name: Upload Windows TUI ZIP and checksums
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: private-windows-tui
-          path: packages/cli/dist/private-release/opencode-windows-x64.zip
+          path: |
+            packages/cli/dist/private-release/opencode-windows-x64.zip
+            packages/cli/dist/private-release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
 
@@ -92,6 +109,7 @@ jobs:
           version="${GITHUB_REF_NAME#private-v}"
           gh release create "$GITHUB_REF_NAME" \
             packages/cli/dist/private-release/opencode-windows-x64.zip \
+            packages/cli/dist/private-release/SHA256SUMS.txt \
             --verify-tag \
             --title "OpenCode Private v$version" \
-            --notes "ZIP containing the standalone Windows x64 TUI executable. Supports configurable provider/model request limits via requestsPerMinute."
+            --notes "ZIP containing the standalone Windows x64 TUI executable plus SHA256SUMS.txt. Includes loopback proxy bypass, redirect option preservation, timeout-safe RPM pacing, dynamic OPENCODE_EGRESS_ALLOW lookup, disabled upstream opencode.ai updates, and collision-free egress dialog keybinds."

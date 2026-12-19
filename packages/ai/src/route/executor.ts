@@ -247,6 +247,7 @@ export const make = (http: HttpClient.HttpClient): Interface => {
     timeouts: Timeouts,
   ) =>
     Effect.gen(function* () {
+      if (middleware?.beforeExecute) yield* middleware.beforeExecute(request)
       const started = yield* Clock.currentTimeMillis
       const total = timeouts.total
       const headersLimit = Duration.min(timeouts.headers, total)
@@ -406,7 +407,9 @@ export const withFetch = (
       Effect.provide(FetchHttpClient.layer),
       Effect.provideService(FetchHttpClient.Fetch, fetch),
     )
-  return middleware === undefined ? send : (request) => middleware(request, send)
+  if (middleware === undefined) return send
+  const wrapped: HttpMiddleware = (request) => middleware(request, send)
+  return middleware.beforeExecute ? Object.assign(wrapped, { beforeExecute: middleware.beforeExecute }) : wrapped
 }
 
 /**

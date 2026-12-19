@@ -21,12 +21,13 @@ function bucket(key: string): Bucket {
 
 /**
  * Paces outbound model requests for `key` to at most `requestsPerMinute` within a sliding 60-second window.
- * Interrupting a waiting fiber cancels the sleep without consuming a request slot.
+ * Buckets are scoped by both `key` and the integer limit so distinct limits on the same endpoint never block each
+ * other. Interrupting a waiting fiber cancels the sleep without consuming a request slot.
  */
 export function pace(key: string, requestsPerMinute: number) {
   if (!Number.isFinite(requestsPerMinute) || requestsPerMinute <= 0) return Effect.void
   const limit = Math.floor(requestsPerMinute)
-  const entry = bucket(key)
+  const entry = bucket(`${key}|${limit}`)
   return Effect.gen(function* () {
     while (true) {
       const now = yield* Clock.currentTimeMillis
@@ -38,7 +39,7 @@ export function pace(key: string, requestsPerMinute: number) {
         entry.timestamps.push(now)
         return
       }
-      const waitMs = Math.max(1, entry.timestamps[0]! + WINDOW_MS - now)
+      const waitMs = Math.min(WINDOW_MS, Math.max(1, entry.timestamps[0]! + WINDOW_MS - now))
       yield* Effect.sleep(Duration.millis(waitMs))
     }
   }).pipe(entry.lock.withPermits(1))

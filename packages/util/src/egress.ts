@@ -165,8 +165,9 @@ export function install(allow?: readonly string[]) {
   const WebSocket = globalThis.WebSocket
   const connect = net.Socket.prototype.connect
   const guardedFetch = async (input: Request | string | URL, init?: RequestInit): Promise<Response> => {
-    let url = URL.parse(input instanceof Request ? input.url : String(input))
-    if (!url) return fetch(input, init)
+    const rawUrl = input instanceof Request ? input.url : String(input)
+    let url = URL.parse(rawUrl)
+    if (!url) throw new BlockedError(rawUrl, "fetch")
     if (!network(url.protocol)) return fetch(input, init)
     if (!check(url.hostname)) throw new BlockedError(url.hostname, "fetch")
 
@@ -178,55 +179,99 @@ export function install(allow?: readonly string[]) {
     let method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
     let headers: Headers | undefined
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
-    let body = init?.body !== undefined ? init.body : input instanceof Request ? input.body : undefined
-    const nonReplayableBody =
-      (typeof ReadableStream !== "undefined" && body instanceof ReadableStream) ||
-      (input instanceof Request && input.body !== null && init?.body === undefined)
-
-    for (let hop = 0; ; hop += 1) {
-      const response = await fetch(currentInput, currentInit)
-      const location = response.headers.get("location")
-      if (!redirectStatuses.has(response.status) || location === null) return response
-
-      await response.body?.cancel().catch(() => undefined)
-      if (hop >= maxRedirects) throw new TypeError(`Too many redirects (more than ${maxRedirects})`)
-
-      const next = URL.parse(location, url.href)
-      if (!next) throw new TypeError("Redirect target URL is invalid")
-      if (next.protocol !== "http:" && next.protocol !== "https:") {
-        throw new BlockedError(next.hostname || next.protocol, "fetch")
+    let body: BodyInit | null | undefined =
+      init?.body !== undefined ? init.body : input instanceof Request ? input.body : undefined
+    const streamInitBody = typeof ReadableStream !== "undefined" && init?.body instanceof ReadableStream
+    const requestHasBody = input instanceof Request && input.body !== null && init?.body === undefined
+    let replayRequest: Request | undefined
+    let bufferedBody: ArrayBuffer | undefined
+    if (requestHasBody && !input.bodyUsed && method !== "GET" && method !== "HEAD") {
+      try {
+        replayRequest = input.clone()
+      } catch {
+        replayRequest = undefined
       }
-      if (!check(next.hostname)) throw new BlockedError(next.hostname, "fetch")
+    }
 
-      const nextHeaders =
-        headers ??
-        (headers = new Headers(
-          init?.headers !== undefined ? init.headers : input instanceof Request ? input.headers : undefined,
-        ))
-
-      const downgradeToGet =
-        response.status === 303 || ((response.status === 301 || response.status === 302) && method === "POST")
-      if (downgradeToGet) {
-        if (method !== "HEAD") method = "GET"
-        body = undefined
-        redirectBodyHeaders.forEach((header) => nextHeaders.delete(header))
-      } else if (body !== undefined && body !== null && nonReplayableBody) {
-        throw new TypeError("Cannot follow redirect with a non-replayable request body")
+    // Keep caller options (such as Bun's `tls`, `proxy`, `timeout`, `credentials`, `keepalive`, etc.) across redirects.
+    const preservedInit: Record<string, unknown> = {}
+    if (input instanceof Request) {
+      preservedInit.credentials = input.credentials
+      preservedInit.mode = input.mode
+      preservedInit.cache = input.cache
+      preservedInit.integrity = input.integrity
+      preservedInit.referrer = input.referrer
+      preservedInit.referrerPolicy = input.referrerPolicy
+      preservedInit.keepalive = input.keepalive
+    }
+    if (init) {
+      for (const [key, value] of Object.entries(init)) {
+        if (key === "method" || key === "headers" || key === "body" || key === "redirect" || key === "signal") continue
+        if (value !== undefined) preservedInit[key] = value
       }
+    }
 
-      if (next.origin !== url.origin) {
-        redirectCredentialHeaders.forEach((header) => nextHeaders.delete(header))
-      }
+    try {
+      for (let hop = 0; ; hop += 1) {
+        const response = await fetch(currentInput, currentInit)
+        const location = response.headers.get("location")
+        if (!redirectStatuses.has(response.status) || location === null) return response
 
-      url = next
-      currentInput = next
-      currentInit = {
-        method,
-        headers: nextHeaders,
-        redirect: "manual",
-        ...(signal ? { signal } : {}),
-        ...(body !== undefined && body !== null ? { body } : {}),
+        await response.body?.cancel().catch(() => undefined)
+        if (hop >= maxRedirects) throw new TypeError(`Too many redirects (more than ${maxRedirects})`)
+
+        const next = URL.parse(location, url.href)
+        if (!next) throw new TypeError("Redirect target URL is invalid")
+        if (next.protocol !== "http:" && next.protocol !== "https:") {
+          throw new BlockedError(next.hostname || next.protocol, "fetch")
+        }
+        if (!check(next.hostname)) throw new BlockedError(next.hostname, "fetch")
+
+        const nextHeaders =
+          headers ??
+          (headers = new Headers(
+            init?.headers !== undefined ? init.headers : input instanceof Request ? input.headers : undefined,
+          ))
+
+        const downgradeToGet =
+          response.status === 303 || ((response.status === 301 || response.status === 302) && method === "POST")
+        if (downgradeToGet) {
+          if (method !== "HEAD") method = "GET"
+          body = undefined
+          bufferedBody = undefined
+          if (replayRequest) {
+            void replayRequest.body?.cancel().catch(() => undefined)
+            replayRequest = undefined
+          }
+          redirectBodyHeaders.forEach((header) => nextHeaders.delete(header))
+        } else if (body !== undefined && body !== null) {
+          if (streamInitBody || (requestHasBody && !replayRequest && bufferedBody === undefined)) {
+            throw new TypeError("Cannot follow redirect with a non-replayable request body")
+          }
+          if (replayRequest && bufferedBody === undefined) {
+            bufferedBody = await replayRequest.arrayBuffer()
+            replayRequest = undefined
+          }
+          if (bufferedBody !== undefined) body = bufferedBody.slice(0)
+        }
+
+        if (next.origin !== url.origin) {
+          redirectCredentialHeaders.forEach((header) => nextHeaders.delete(header))
+        }
+
+        url = next
+        currentInput = next
+        currentInit = {
+          ...(preservedInit as RequestInit),
+          method,
+          headers: nextHeaders,
+          redirect: "manual",
+          ...(signal ? { signal } : {}),
+          ...(body !== undefined && body !== null ? { body } : {}),
+        }
       }
+    } finally {
+      if (replayRequest) void replayRequest.body?.cancel().catch(() => undefined)
     }
   }
   const preconnect =
@@ -267,10 +312,9 @@ export function install(allow?: readonly string[]) {
   }
 }
 
-/** Checks hosts against the environment and current allowlist files. File edits take effect on the next connection. */
+/** Checks hosts against the current environment and allowlist files. Edits take effect on the next connection. */
 export function configured() {
-  const environment = patterns()
-  return (host: string) => allowed(host, [...environment, ...[systemFile(), userFile()].flatMap((file) => readFile(file))])
+  return (host: string) => allowed(host, [...patterns(), ...[systemFile(), userFile()].flatMap((file) => readFile(file))])
 }
 
 function network(protocol: string) {

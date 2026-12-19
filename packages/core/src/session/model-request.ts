@@ -588,12 +588,11 @@ export const layer = Layer.effect(
         (yield* hooks.has("session", "http.request", model.ref.providerID)) ||
         (yield* hooks.has("session", "http.response", model.ref.providerID))
       const rpm = model.requestsPerMinute
-      const rateLimitKey = `${model.ref.providerID}:${modelHook.baseURL ?? baseURL}`
-      const http: StreamOptions["http"] = hasHttpHooks || rpm !== undefined
+      const rateLimitKey = `${model.ref.providerID}:${normalizeRateLimitBaseURL(modelHook.baseURL ?? baseURL)}`
+      const pace = rpm !== undefined ? ModelRateLimit.pace(rateLimitKey, rpm) : undefined
+      const httpMiddleware: StreamOptions["http"] = hasHttpHooks
         ? (req, handler) =>
             Effect.gen(function* () {
-              if (rpm !== undefined) yield* ModelRateLimit.pace(rateLimitKey, rpm)
-              if (!hasHttpHooks) return yield* handler(req)
               const request = yield* HttpClientRequest.toWeb(req)
               const before = yield* hooks.trigger("session", "http.request", { ...scope, request, response: undefined })
               const reply = (sent: HttpClientRequest.HttpClientRequest, response: Response) =>
@@ -620,7 +619,13 @@ export const layer = Layer.effect(
               )
               return yield* reply(sent, response)
             })
-        : undefined
+        : pace
+          ? (req, handler) => handler(req)
+          : undefined
+      const http: StreamOptions["http"] =
+        httpMiddleware && pace
+          ? Object.assign(httpMiddleware, { beforeExecute: () => pace })
+          : httpMiddleware
       // HTTP hooks wrap every HTTP request, including the WebSocket fallback path. The route decides
       // which transport actually carries the request, so both hook families are always offered.
       const interceptor: SessionModelTransport.Interceptor | undefined =
@@ -702,3 +707,11 @@ export const node = makeLocationNode({
   layer,
   deps: [PluginHooks.node, SessionModelTransport.node, App.node, Flag.node, MediaLimit.node],
 })
+
+function normalizeRateLimitBaseURL(value: string | undefined) {
+  if (!value) return "default"
+  const parsed = URL.parse(value)
+  if (!parsed) return value.trim().replace(/\/+$/, "").toLowerCase()
+  parsed.hash = ""
+  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}${parsed.search}`.toLowerCase()
+}

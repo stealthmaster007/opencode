@@ -47,3 +47,26 @@ it.effect("does not consume a slot when a waiting request is interrupted", () =>
     }
   }),
 )
+
+it.effect("isolates distinct RPM limits on the same endpoint without head-of-line blocking", () =>
+  Effect.gen(function* () {
+    ModelRateLimit.reset()
+    const key = "custom-openai-compatible:https://shared.test/v1"
+
+    // Exhaust the strict 1 RPM bucket and queue a second waiting request on it.
+    yield* ModelRateLimit.pace(key, 1)
+    const slow = yield* Deferred.make<void>()
+    const slowFiber = yield* ModelRateLimit.pace(key, 1).pipe(
+      Effect.andThen(Deferred.succeed(slow, undefined)),
+      Effect.forkChild,
+    )
+
+    // A faster model on the same endpoint (10 RPM) must proceed immediately without waiting 60s.
+    yield* ModelRateLimit.pace(key, 10)
+    expect(yield* Deferred.isDone(slow)).toBe(false)
+
+    yield* TestClock.adjust(Duration.seconds(60))
+    yield* Fiber.join(slowFiber)
+    expect(yield* Deferred.isDone(slow)).toBe(true)
+  }),
+)

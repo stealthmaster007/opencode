@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { Deferred, Effect, Fiber, Layer, Ref, Stream } from "effect"
+import { Deferred, Duration, Effect, Fiber, Layer, Ref, Stream } from "effect"
+import { TestClock } from "effect/testing"
 import { Headers, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Socket } from "effect/socket"
 import { AI, ai, AIError, HttpContext } from "../src/effect.js"
@@ -1183,5 +1184,41 @@ describe("WebSocket channel execution", () => {
 
       expect(yield* Ref.get(commits)).toBe(0)
     }),
+  )
+})
+
+describe("beforeExecute", () => {
+  it.effect("runs outside header and total request timeouts and survives withFetch", () =>
+    Effect.gen(function* () {
+      const executor = yield* RequestExecutor.Service
+      const ran = yield* Ref.make(0)
+      const middleware: HttpMiddleware = Object.assign(
+        (req: HttpClientRequest.HttpClientRequest, handler: (req: HttpClientRequest.HttpClientRequest) => Effect.Effect<HttpClientResponse.HttpClientResponse, Error>) =>
+          handler(req),
+        {
+          beforeExecute: () =>
+            Ref.update(ran, (n) => n + 1).pipe(Effect.andThen(Effect.sleep(Duration.seconds(10)))),
+        },
+      )
+      const wrapped = RequestExecutor.withFetch(
+        async () => new Response("ok", { status: 200 }),
+        middleware,
+      )
+      const fiber = yield* executor
+        .execute(request, wrapped)
+        .pipe(
+          Effect.provideService(RequestExecutor.CurrentTimeout, {
+            headers: Duration.seconds(1),
+            chunk: Duration.seconds(1),
+            total: Duration.seconds(2),
+          }),
+          Effect.forkChild,
+        )
+
+      yield* TestClock.adjust(Duration.seconds(10))
+      const response = yield* Fiber.join(fiber)
+      expect(response.status).toBe(200)
+      expect(yield* Ref.get(ran)).toBe(1)
+    }).pipe(Effect.provide(fixedResponse("ignored"))),
   )
 })

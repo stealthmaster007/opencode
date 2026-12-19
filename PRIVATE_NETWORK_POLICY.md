@@ -5,7 +5,7 @@
 - For the OpenCode CLI process, loopback, private IPv4/IPv6 ranges, carrier-grade NAT, and internal-only DNS suffixes are reachable without an allowlist entry.
 - Public destinations from the CLI are blocked unless their hostname or IP is explicitly allowlisted. Known cloud metadata hosts and literal metadata IPs are blocked even when allowlisted.
 - Shell commands, MCP servers, and browsers they launch use their normal network access and are not restricted by the CLI allowlist.
-- The CLI does not export OpenTelemetry data or make automatic update checks. Local logs remain available. Update checks and upgrades started explicitly by the user remain available and are subject to the egress policy.
+- The CLI does not export OpenTelemetry data, make automatic update checks, or run upstream update/upgrade checks against `opencode.ai`. Local logs remain available.
 
 ## Configure from the TUI
 
@@ -31,4 +31,4 @@ The allowlist controls OpenCode's own network requests only. Child-process netwo
 
 ## Build outputs
 
-Push a `private-vX.Y.Z` tag pointing to a `private` branch commit to run the **private release** workflow. It builds and smoke-tests the standalone `opencode-windows-x64.exe`, packages it as `opencode-windows-x64.zip`, then publishes that ZIP as the only GitHub Release asset. A temporary ZIP workflow artifact is also retained for seven days. The VS Code extension is not included.
+Push a `private-vX.Y.Z` tag pointing to a `private` branch commit to run the **private release** workflow. It runs the focused private-branch tests, builds and smoke-tests the standalone `opencode-windows-x64.exe`, packages it as `opencode-windows-x64.zip`, generates `SHA256SUMS.txt`, and publishes both assets on the GitHub Release. The same files are also retained as a temporary workflow artifact for seven days. The VS Code extension is not included.
