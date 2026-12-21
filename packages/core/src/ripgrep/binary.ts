@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 import { readFile } from "node:fs/promises"
 import path from "path"
 import { Context, Effect, Layer, Stream } from "effect"
@@ -118,6 +119,7 @@ export namespace RipgrepBinary {
           const found = yield* existing
           if (found) return found
           if (bundled) return yield* installBundled(bundled)
+          if (Office.enabled()) throw new Error("Install ripgrep locally. Automatic downloads are disabled.")
 
           // ripgrep's glibc build can't run on musl, so musl arm64 machines, found by their loader, take the musl one.
           const musl =

@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 export * as Shell from "./shell.js"
 
 import path from "path"
@@ -1040,7 +1041,10 @@ const layer = () =>
           info,
           args,
           env: Object.fromEntries(
-            Object.entries(invocation.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+            Object.entries(invocation.env).filter(
+              (entry): entry is [string, string] =>
+                entry[1] !== undefined && (!Office.enabled() || entry[0].toUpperCase() !== Office.keyName),
+            ),
           ),
           timeout: invocation.timeout,
           toolCall: input.toolCall,

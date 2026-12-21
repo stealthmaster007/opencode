@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 import { Service, type Endpoint, type EnsureOptions } from "@opencode/client/effect/service"
 import { ClientError, isUnauthorizedError, OpenCode } from "@opencode/client/promise"
 import { OPENCODE_VERSION } from "../version"
@@ -29,6 +30,12 @@ export const resolve = Effect.fn("cli.server-connection.resolve")(function* (arg
   const standaloneFlag = yield* Effect.serviceOption(Standalone)
   const server = args.server ?? Option.getOrUndefined(serverFlag)
   const standalone = args.standalone ?? Option.getOrElse(standaloneFlag, () => false)
+  // A pre-existing service may use a different endpoint, key or upstream build.
+  if (Office.enabled()) {
+    if (server !== undefined)
+      return yield* Effect.fail(new Error("External OpenCode servers are disabled in office mode"))
+    return { endpoint: yield* start(), standalone: true } satisfies Resolved
+  }
   if (server !== undefined && standalone)
     return yield* Effect.fail(new Error("--server and --standalone cannot be combined"))
   if (server !== undefined) {

@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 export * as ShellPermissions from "./permissions.js"
 
 import { Global } from "@opencode/util/global"
@@ -50,10 +51,14 @@ export const requests = Effect.fnUntraced(function* <E>(
   )
   const external = FileAccess.externalDirectoryRequest([input.target, ...directories])
   const command =
-    parsed.commands.length > 0 || input.once
+    parsed.commands.length > 0 || input.once || Office.enabled()
       ? {
           action: "shell",
           resources: parsed.commands.length > 0 ? parsed.commands.map((command) => command.resource) : [input.command],
+          // Keep the full invocation in the decision for redirects, pipelines and compound commands.
+          ...(Office.enabled() && !Office.routineCommand(input.command)
+            ? { metadata: { reason: "Office shell approval required" } }
+            : {}),
           save: parsed.commands.map((command) => command.save),
         }
       : undefined

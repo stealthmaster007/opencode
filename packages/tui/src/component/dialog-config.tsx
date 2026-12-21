@@ -401,14 +401,16 @@ export const settings: Setting[] = [
     title: "Network access",
     category: "Privacy",
     path: ["privacy", "egress"],
-    description: "Manage public provider hosts allowed to connect",
+    description: "View the company API endpoint and model",
     default: "manage",
     values: ["manage"],
     labels: ["manage"],
     keywords: ["egress", "allowlist", "network", "provider", "host"],
     manageOnly: true,
     open: (dialog) =>
-      dialog.replace(() => <DialogEgress onClose={() => dialog.replace(() => <DialogConfig current="privacy.egress" />)} />),
+      dialog.replace(() => (
+        <DialogEgress onClose={() => dialog.replace(() => <DialogConfig current="privacy.egress" />)} />
+      )),
   },
 ]
 

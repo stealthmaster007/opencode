@@ -1,3 +1,4 @@
+import * as Office from "./office.js"
 export * as Egress from "./egress.js"
 
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -6,19 +7,10 @@ import os from "node:os"
 import path from "node:path"
 
 /**
- * Outbound network guard for private deployments: once installed, every HTTP, WebSocket and TCP connection this
- * process opens must go to the machine itself, a private network address, an internal-only DNS suffix, or a host
- * listed in `OPENCODE_EGRESS_ALLOW`. Anything else fails before a byte is sent.
- *
- * The in-process guard matches hosts by name or IP literal, never by DNS resolution, so its decision does not depend on
- * what a resolver answers. Allowing a host from a provider's `baseURL` automatically would let a repository's
- * `opencode.json` open a route out, so only the environment and allowlist files can: `egress-allow.txt` in the user's
- * config directory and in the system config directory (for administrators). The files are read for each connection,
- * so additions and revocations take effect immediately.
- *
- * Covers `fetch`, `WebSocket` and `node:net` sockets, which `node:http`, `node:https` and `node:tls` use in Bun and
- * Node. Child processes, including shell commands and MCP servers, are outside this in-process guard and retain their
- * normal network access.
+ * The private CLI installs the office policy before loading services. Only
+ * local IPC and authenticated chat fetches are accepted in that mode.
+ * The generic host allowlist below is for callers outside the private CLI.
+ * Child processes retain host networking.
  */
 
 export const variable = "OPENCODE_EGRESS_ALLOW"
@@ -51,7 +43,9 @@ export class BlockedError extends Error {
   constructor(host: string, via: string) {
     super(
       `Blocked outbound ${via} connection to ${host}: the private policy does not allow this destination. ` +
-        `Add public provider hosts through the TUI, ${userFile()}, or ${variable}; cloud metadata stays blocked.`,
+        (Office.enabled()
+          ? "Only the configured company chat endpoint is available."
+          : `Check ${userFile()} or ${variable}.`),
     )
     this.host = host
     this.via = via
@@ -159,7 +153,11 @@ export function install(allow?: readonly string[]) {
   const scope = globalThis as typeof globalThis & { [installed]?: true }
   if (scope[installed]) return () => {}
   scope[installed] = true
-  const check = allow ? (host: string) => allowed(host, allow) : configured()
+  const office = Office.enabled()
+  const endpoint = Office.current()
+  if (office && endpoint && isMetadataHost(new URL(endpoint.baseURL).hostname))
+    throw new Error("Metadata endpoints are forbidden")
+  const check = office ? Office.local : allow ? (host: string) => allowed(host, allow) : configured()
 
   const fetch = globalThis.fetch
   const WebSocket = globalThis.WebSocket
@@ -168,7 +166,15 @@ export function install(allow?: readonly string[]) {
     const rawUrl = input instanceof Request ? input.url : String(input)
     let url = URL.parse(rawUrl)
     if (!url) throw new BlockedError(rawUrl, "fetch")
+    if (office && !network(url.protocol) && !["data:", "blob:"].includes(url.protocol)) {
+      throw new BlockedError(url.protocol, "fetch")
+    }
     if (!network(url.protocol)) return fetch(input, init)
+    if (office && !Office.local(url.hostname)) {
+      if (!Office.permits(url, input, init)) throw new BlockedError(url.hostname, "fetch")
+      // Bun fetch is the only remote transport. Never follow a redirect, including to localhost.
+      return fetch(input, { ...init, redirect: "error", tls: { rejectUnauthorized: true } } as RequestInit)
+    }
     if (!check(url.hostname)) throw new BlockedError(url.hostname, "fetch")
 
     const mode = init?.redirect ?? (input instanceof Request ? input.redirect : "follow")

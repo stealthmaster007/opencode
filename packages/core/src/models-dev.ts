@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 import { Cause, Clock, Context, Duration, Effect, Layer, Option, Result, Schedule, Schema, Semaphore } from "effect"
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { ConfigProvider } from "@opencode/schema/config/provider"
@@ -1073,7 +1074,7 @@ export const layer = (options?: Options) =>
       )
 
       const source = options?.url || defaultSource
-      const fetch = options?.fetch ?? true
+      const fetch = !Office.enabled() && (options?.fetch ?? true)
       const background = fetch && !process.argv.includes("--get-yargs-completions")
       const scope = yield* Effect.scope
       const useKV = !options?.file
@@ -1230,6 +1231,7 @@ export const layer = (options?: Options) =>
         cached.pipe(Effect.map((snapshots) => view(snapshots, speeds, promotions)))
 
       const refresh: Interface["refresh"] = Effect.fn("ModelsDev.refresh")(function* (force = false) {
+        if (Office.enabled()) return
         yield* lock
           .withPermit(
             Effect.gen(function* () {

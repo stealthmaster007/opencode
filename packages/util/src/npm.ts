@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 export * as Npm from "./npm.js"
 
 import path from "path"
@@ -585,7 +586,7 @@ export const unsupportedLayer = Layer.succeed(Service, unsupportedService)
 
 export const node = makeGlobalNode({
   service: Service,
-  layer: layer,
+  layer: Layer.suspend(() => (Office.enabled() ? unsupportedLayer : layer)),
   deps: [FSUtil.node, Global.node, filesystem, EffectFlock.node],
 })
 

@@ -1,34 +1,42 @@
-# Private Build Network Policy
+# Using the Windows TUI with a company gateway
 
-## Default behavior
+The private CLI uses one OpenAI-compatible **Chat Completions** endpoint. Obtain the base URL and the exact tool-capable model ID from your company. The server must accept an HTTPS POST with a bearer key and support streaming. Include the API prefix such as `/v1` in the base URL. OpenCode appends `/chat/completions`.
 
-- For the OpenCode CLI process, loopback, private IPv4/IPv6 ranges, carrier-grade NAT, and internal-only DNS suffixes are reachable without an allowlist entry.
-- Public destinations from the CLI are blocked unless their hostname or IP is explicitly allowlisted. Known cloud metadata hosts and literal metadata IPs are blocked even when allowlisted.
-- Shell commands, MCP servers, and browsers they launch use their normal network access and are not restricted by the CLI allowlist.
-- The CLI does not export OpenTelemetry data, make automatic update checks, or run upstream update/upgrade checks against `opencode.ai`. Local logs remain available.
+## Start in PowerShell
 
-## Configure from the TUI
+Replace the example URL and model. Run from the folder containing the executable or use its full path. Use a trusted terminal and keep credentials out of the repository, command history and configuration files.
 
-Open **Settings → Privacy → Network access**, or search for **Network access** in the command palette. This is available on first use and later. Add a provider's exact API hostname (for example, `api.example.com`) or a wildcard such as `*.example.com`; the wildcard includes the base domain and its subdomains. Use the narrowest host pattern required. The global `*` wildcard and cloud metadata hosts cannot be added from the TUI.
+```powershell
+$env:OPENCODE_COMPANY_BASE_URL = "https://gateway.example.test/v1"
+$env:OPENCODE_COMPANY_MODEL = "your-company-model"
+$secret = Read-Host "Company API key" -AsSecureString
+try {
+    $env:OPENCODE_COMPANY_API_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
+    .\opencode-windows-x64.exe
+} finally {
+    Remove-Item Env:OPENCODE_COMPANY_API_KEY -ErrorAction SilentlyContinue
+    $secret.Dispose()
+}
+```
 
-Changes to the user allowlist take effect on the next connection. The TUI can only edit the user-level list; administrator-managed entries are not writable by the application.
+Optionally set `$env:OPENCODE_COMPANY_RPM = "30"` to limit model requests per minute in this process.
 
-## Configure outside the TUI
+The key is present in process memory and the launch environment. Use your company's approved secret manager where available. The shell tool filters the key variable out of its command environment. The key is never needed in chat. Restart the CLI to change the endpoint. Without a configured endpoint there is no model fallback. Use **Settings → Privacy → Network access** to view the endpoint and model.
 
-The user allowlist is `egress-allow.txt` in the OpenCode config directory:
+## Network behavior
 
-- `OPENCODE_CONFIG_DIR/egress-allow.txt`, when `OPENCODE_CONFIG_DIR` is set.
-- `$XDG_CONFIG_HOME/opencode/egress-allow.txt`, when `XDG_CONFIG_HOME` is set.
-- `~/.config/opencode/egress-allow.txt`, otherwise.
+- The private CLI starts its own local server. Loopback traffic and local sockets are allowed. External OpenCode servers are disabled.
+- The guarded remote fetch path checks the exact configured URL, method and bearer credential, requires certificate verification and refuses redirects. Configure a trusted corporate CA if needed. The former host allowlist files and `OPENCODE_EGRESS_ALLOW` cannot expand office access.
+- Other providers, external web tools, sharing, pairing, MCP and external plugins are disabled. Built-in tools, local skills, agents, commands, project settings, editing and local references remain available. Set custom agents to use the company model or inherit the default.
+- Upstream upgrades, telemetry export, model catalog refresh, plugin package installation, remote Git reference materialization and ripgrep downloads are disabled. Use the bundled ripgrep or install it locally. Obtain application updates through a trusted distribution channel.
+- The model receives prompts, selected project context, file content and tool results needed for the conversation. Confirm your company gateway's own retention and forwarding policies separately.
 
-Use one hostname/IP or wildcard per line. Comma-separated entries and `#` comments are also supported. `OPENCODE_EGRESS_ALLOW` adds comma-separated allowlist entries from the environment; a global `*` never permits all hosts. The optional administrator list is read-only to the app at `/etc/opencode/egress-allow.txt` (Linux), `/Library/Application Support/opencode/egress-allow.txt` (macOS), or `%ProgramData%\opencode\egress-allow.txt` (Windows).
+## Shell commands and trust boundary
 
-## Enforcement boundary
+The model proposes commands. OpenCode applies local permission rules. Exact routine commands such as `pwd`, `ls -la`, `git status` and `git diff` need no additional office approval. Existing stricter rules can still apply. Other shell tool commands require a fresh decision, including package installs, clones, scripts, pipelines and builds. Unattended execution fails when approval is required.
 
-The guard is installed at the CLI process entrypoint and covers its `fetch`, WebSocket, and Node TCP/HTTP connections, including redirects. Local shell commands inherit the host's proxy settings unchanged and are not routed through the CLI allowlist proxy. MCP startup and environment are unchanged, and the desktop-owned browser plugin follows its own separate policy.
+Approved commands can download packages, run installation scripts and transmit data using the computer's normal network access. Review the entire command and the repository before approving it. Local developer tools, Git helpers, formatters, language servers and other subprocesses can have their own networking. Only work in trusted projects. This application policy cannot guarantee machine-wide isolation. Enforce any mandatory destination limits through company network controls.
 
-The allowlist controls OpenCode's own network requests only. Child-process network traffic is outside the in-process guard; this build does not install an OS firewall or sandbox, so shell commands and browsers they launch can access the network according to the host's normal policy.
+## Verification
 
-## Build outputs
-
-Push a `private-vX.Y.Z` tag pointing to a `private` branch commit to run the **private release** workflow. It runs the focused private-branch tests, builds and smoke-tests the standalone `opencode-windows-x64.exe`, packages it as `opencode-windows-x64.zip`, generates `SHA256SUMS.txt`, and publishes both assets on the GitHub Release. The same files are also retained as a temporary workflow artifact for seven days. The VS Code extension is not included.
+Run `opencode-windows-x64.exe models` with the same environment. Expect only `company/your-company-model`. Verify a non-sensitive chat and check the corporate proxy logs before using confidential data. Check that rejecting an install prevents execution. The release workflow tests model listing with placeholder settings and never needs a real key.

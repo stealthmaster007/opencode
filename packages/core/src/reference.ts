@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 export * as Reference from "./reference.js"
 
 import { makeLocationNode } from "@opencode/util/effect/app-node"
@@ -57,6 +58,7 @@ const layer = Layer.effect(
           ...(source.hidden === undefined ? {} : { hidden: source.hidden }),
         }
         if (source.type === "local") return [Info.make({ ...info, path: source.path })]
+        if (Office.enabled()) return []
         const repository = Repository.parse(source.repository)
         if (!repository || !Repository.isRemote(repository)) return []
         if (source.branch) {

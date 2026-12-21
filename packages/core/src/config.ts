@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 export * as Config from "./config.js"
 
 import { makeLocationNode } from "@opencode/util/effect/app-node"
@@ -188,6 +189,22 @@ export const layer = (options?: Options) =>
         })
         if (result.type === "rejected") return
         const info = Option.getOrUndefined(decodeInfo(result.encoded))
+        if (info && Office.enabled()) {
+          // Keep local settings, agents, skills and commands. No file can supply
+          // another provider, credentials, model route or sharing destination.
+          return new Info({
+            ...info,
+            providers: undefined,
+            identities: undefined,
+            model: undefined,
+            share: undefined,
+            enterprise: undefined,
+            websearch: undefined,
+            plugins: undefined,
+            mcp: undefined,
+            warming: undefined,
+          })
+        }
         if (info) return info
         yield* Effect.logWarning("configuration normalization diagnostic", {
           source,
@@ -247,6 +264,7 @@ export const layer = (options?: Options) =>
       })
 
       const loadWellknown = Effect.fn("Config.loadWellknown")(function* (references: Set<string>) {
+        if (Office.enabled()) return []
         const entries = yield* wellknown
           .entries()
           .pipe(
@@ -402,7 +420,7 @@ export const layer = (options?: Options) =>
           Effect.map((entries) => entries.flat()),
         )
         const lockdown = ManagedPolicy.statements(managedPolicies)
-        const integrated = yield* Effect.forEach(integrations.values(), (document) =>
+        const integrated = yield* Effect.forEach(Office.enabled() ? [] : integrations.values(), (document) =>
           supplies(lockdown, document.integrationID, document.connection).pipe(
             Effect.map((allowed) => ConfigIntegration.result(document, allowed)),
           ),
@@ -422,7 +440,9 @@ export const layer = (options?: Options) =>
             ),
           ),
         )
+        const office = Office.enabled() ? Schema.decodeUnknownSync(Info)(Office.configuration()) : undefined
         const below = [
+          ...(office ? [new Document({ type: "document", info: office })] : []),
           ...managedPolicies,
           ...integrated.map((result) => result.document),
           ...wellknownDocuments.flat(),

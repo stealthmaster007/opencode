@@ -1,4 +1,6 @@
-// Imported first by process entry points, so the guard is in place before any module can open a connection.
+// Imported first, before loading any services or plugins.
 import { Egress } from "./egress.js"
+import * as Office from "./office.js"
 
+Office.initialize()
 Egress.install()

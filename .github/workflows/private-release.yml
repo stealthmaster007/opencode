@@ -36,9 +36,9 @@ jobs:
 
       - name: Run private-branch tests
         run: |
-          (cd packages/util && bun test --only-failures src/egress.test.ts)
+          (cd packages/util && bun test --only-failures src/egress.test.ts src/office.test.ts)
           (cd packages/ai && bun test --timeout 30000 --only-failures test/executor.test.ts)
-          (cd packages/core && bun run test test/model-rate-limit.test.ts test/provider.test.ts test/config/provider.test.ts test/shell-daemon.test.ts)
+          (cd packages/core && bun run test test/office-policy.test.ts test/model-rate-limit.test.ts test/provider.test.ts test/config/provider.test.ts test/shell-daemon.test.ts)
           (cd packages/cli && bun test --only-failures --timeout 30000 test/upgrade.test.ts)
 
       - name: Build Windows x64 TUI
@@ -70,6 +70,14 @@ jobs:
             if (($versionOutput -join "`n") -notmatch [regex]::Escape($expectedVersion)) {
               throw "Windows TUI version did not match release tag suffix $expectedVersion"
             }
+          }
+
+          $env:OPENCODE_COMPANY_BASE_URL = "https://gateway.example.test/v1"
+          $env:OPENCODE_COMPANY_MODEL = "test-model"
+          $env:OPENCODE_COMPANY_API_KEY = "ci-placeholder"
+          $models = & $releaseBinary models --standalone
+          if ($LASTEXITCODE -ne 0 -or ($models -join " ").Trim() -ne "company/test-model") {
+            throw "The private CLI must list only the configured company model"
           }
 
           $releaseArchive = Join-Path $output "opencode-windows-x64.zip"
@@ -112,4 +120,4 @@ jobs:
             packages/cli/dist/private-release/SHA256SUMS.txt \
             --verify-tag \
             --title "OpenCode Private v$version" \
-            --notes "ZIP containing the standalone Windows x64 TUI executable plus SHA256SUMS.txt. Includes loopback proxy bypass, redirect option preservation, timeout-safe RPM pacing, dynamic OPENCODE_EGRESS_ALLOW lookup, disabled upstream opencode.ai updates, and collision-free egress dialog keybinds."
+            --notes "ZIP containing the standalone Windows x64 TUI executable plus SHA256SUMS.txt. Company HTTPS chat endpoint only. See PRIVATE_NETWORK_POLICY.md for setup and approved shell command behavior."
