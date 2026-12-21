@@ -3,7 +3,9 @@ import { Global } from "@opencode/util/global"
 import { Commands } from "../commands"
 import { Runtime } from "../../framework/runtime"
 import { Config } from "../../config"
-import { Context, Effect, FileSystem, Option, Queue, Semaphore } from "effect"
+import * as Office from "@opencode/util/office"
+import { Standalone } from "../../services/standalone"
+import { Context, Effect, Exit, Scope, FileSystem, Option, Queue, Semaphore } from "effect"
 import { CliError } from "effect/cli"
 import { ServerConnection } from "../../services/server-connection"
 import { ServiceConfig } from "../../services/service-config"
@@ -46,6 +48,8 @@ export default Runtime.handler(Commands, (input) =>
       Effect.forever,
       Effect.forkScoped,
     )
+    const parent = yield* Effect.scope
+    let lease = yield* Scope.fork(parent)
     const server = yield* ServerConnection.resolve({
       server: requestedServer,
       standalone: input.standalone,
@@ -60,6 +64,7 @@ export default Runtime.handler(Commands, (input) =>
         )
       },
     }).pipe(
+      Scope.provide(lease),
       Effect.tapError(() =>
         Effect.promise(() => preflight.fail("OpenCode update could not start the new background service")),
       ),
@@ -70,7 +75,10 @@ export default Runtime.handler(Commands, (input) =>
       session !== undefined &&
       (yield* Effect.tryPromise({
         try: () =>
-          findSession(OpenCode.make({ baseUrl: server.endpoint.url, headers: Service.headers(server.endpoint) }), session),
+          findSession(
+            OpenCode.make({ baseUrl: server.endpoint.url, headers: Service.headers(server.endpoint) }),
+            session,
+          ),
         catch: (cause) => new Error(errorMessage(cause)),
       })) !== undefined
     const updater = yield* Updater.Service
@@ -85,6 +93,22 @@ export default Runtime.handler(Commands, (input) =>
     const runFork = Effect.runForkWith(context)
     const runPromise = Effect.runPromiseWith(context)
     const service = server.service
+    let current = server.endpoint
+    // The office server inherits its credentials at process startup. Bring the
+    // replacement up before closing the old lease so a failed start is reversible.
+    const restartOffice = checking.withPermits(1)(
+      Effect.gen(function* () {
+        const next = yield* Scope.fork(parent)
+        const endpoint = yield* Standalone.start().pipe(
+          Scope.provide(next),
+          Effect.onError(() => Scope.close(next, Exit.void)),
+        )
+        const old = lease
+        lease = next
+        current = endpoint
+        yield* Scope.close(old, Exit.void)
+      }),
+    )
     const channel = process.env.OPENCODE_TUI_CHANNEL ?? OPENCODE_CHANNEL
     const { run } = yield* Effect.promise(() => import("@opencode/tui"))
     yield* run({
@@ -100,12 +124,17 @@ export default Runtime.handler(Commands, (input) =>
           requestedServer === undefined ? undefined : yield* ServiceConfig.storageKey(requestedServer, channel),
         // Managed and standalone servers run here; an explicit --server may be on another machine.
         local: requestedServer === undefined,
-        service: service
+        service: Office.enabled()
           ? {
-              reconnect: (signal) => runServicePromise(service.reconnect(), { signal }),
-              restart: () => runServicePromise(service.restart()),
+              reconnect: async () => current,
+              restart: () => Effect.runPromise(restartOffice),
             }
-          : undefined,
+          : service
+            ? {
+                reconnect: (signal) => runServicePromise(service.reconnect(), { signal }),
+                restart: () => runServicePromise(service.restart()),
+              }
+            : undefined,
       },
       args: {
         continue: input.continue,

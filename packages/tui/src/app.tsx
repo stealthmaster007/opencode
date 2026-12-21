@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 import { existsSync } from "fs"
 import path from "path"
 import { render, useRenderer } from "@opentui/solid"
@@ -1072,7 +1073,7 @@ function App() {
       },
       {
         name: "provider.connect",
-        title: "Connect an integration",
+        title: Office.enabled() ? "Connect company API" : "Connect an integration",
         suggested: !connected(),
         slash: { name: "connect", aliases: ["login", "auth"] },
         run: () => {

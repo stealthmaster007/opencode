@@ -1,0 +1,167 @@
+import { decodePasteBytes } from "@opentui/core"
+import { useKeyboard, usePaste } from "@opentui/solid"
+import * as Office from "@opencode/util/office"
+import { createSignal, Match, onCleanup, Switch } from "solid-js"
+import { useClient } from "../context/client"
+import { Keymap } from "../context/keymap"
+import { DialogHeader, DialogLayout, useDialog } from "../ui/dialog"
+import { DialogAlert } from "../ui/dialog-alert"
+import { DialogPrompt } from "../ui/dialog-prompt"
+import { DialogSelect } from "../ui/dialog-select"
+import { useToast } from "../ui/toast"
+
+// Keep the token out of renderable text, editor undo history and selections.
+function Token(props: { url: string; submit: (value: string, manual?: boolean) => void }) {
+  let value = ""
+  const [length, setLength] = createSignal(0)
+  function update(next: string) {
+    value = next
+    setLength(value.length)
+  }
+  onCleanup(() => {
+    value = ""
+  })
+  usePaste((event) => {
+    event.preventDefault()
+    update(value + decodePasteBytes(event.bytes).trim())
+  })
+  useKeyboard((event) => {
+    if (event.ctrl && event.name === "u") update("")
+    else if (event.name === "backspace") update(value.slice(0, -1))
+    else if (!event.ctrl && !event.meta && /^[!-~]$/.test(event.sequence)) update(value + event.sequence)
+    else return
+    event.preventDefault()
+  })
+  const submit = () => {
+    if (value) props.submit(value)
+  }
+  Keymap.createLayer(() => ({
+    mode: "modal",
+    commands: [
+      { bind: "return", title: "Discover models", group: "Dialog", run: submit },
+      {
+        bind: "ctrl+g",
+        title: "Enter model ID",
+        group: "Dialog",
+        run: () => {
+          if (value) props.submit(value, true)
+        },
+      },
+    ],
+  }))
+  return (
+    <DialogLayout header={<DialogHeader title="Company access token" />}>
+      <text>{props.url}</text>
+      <text>{length() ? "•".repeat(Math.min(length(), 48)) : "Paste the token without the Bearer prefix"}</text>
+      <text>Enter to list models · Ctrl+G for manual ID · Ctrl+U to clear</text>
+    </DialogLayout>
+  )
+}
+
+export function DialogCompany() {
+  const dialog = useDialog()
+  const client = useClient()
+  const toast = useToast()
+  const current = Office.current()
+  if (Office.managed())
+    return (
+      <DialogAlert
+        title="Company connection"
+        message="Your company settings come from the environment. Remove these settings and relaunch to use /connect."
+      />
+    )
+  const [step, setStep] = createSignal<"url" | "token" | "loading" | "models" | "manual" | "saving">("url")
+  const cancel = new AbortController()
+  let url = current?.baseURL ?? ""
+  let token = ""
+  let models: string[] = []
+  onCleanup(() => {
+    cancel.abort()
+    token = ""
+  })
+  function address(value: string) {
+    try {
+      url = Office.baseURL(value)
+      setStep("token")
+    } catch (error) {
+      toast.error(error)
+    }
+  }
+  async function discover(value: string, manual = false) {
+    token = value
+    if (manual) return setStep("manual")
+    setStep("loading")
+    try {
+      models = await Office.discover(url, token, cancel.signal)
+      if (!cancel.signal.aborted) setStep(models.length ? "models" : "manual")
+    } catch (error) {
+      if (cancel.signal.aborted) return
+      toast.error(error)
+      setStep("token")
+    }
+  }
+  async function save(model: string) {
+    if (step() === "saving" || cancel.signal.aborted) return
+    if (!client.restart) return toast.error(new Error("Restart support is unavailable in this client."))
+    setStep("saving")
+    try {
+      const saved = await Office.connect({ baseURL: url, token, model }, client.restart)
+      if (!cancel.signal.aborted) dialog.clear()
+      toast.show(
+        saved
+          ? { variant: "success", message: "Company connection saved. Local server restarted." }
+          : {
+              variant: "warning",
+              message:
+                "Connected for this session only. Secure storage unavailable. Previous settings may return on launch.",
+            },
+      )
+    } catch (error) {
+      if (cancel.signal.aborted) return
+      toast.error(error)
+      setStep("manual")
+    }
+  }
+  return (
+    <Switch>
+      <Match when={step() === "url"}>
+        <DialogPrompt
+          title="Company OpenAI-compatible API"
+          placeholder="https://gateway.example.com/v1"
+          value={url}
+          description={() => (
+            <text>Enter the HTTPS base URL including any API prefix. Use only your trusted company gateway.</text>
+          )}
+          onConfirm={address}
+        />
+      </Match>
+      <Match when={step() === "token"}>
+        <Token url={url} submit={discover} />
+      </Match>
+      <Match when={step() === "models"}>
+        <DialogSelect
+          title="Select company model"
+          placeholder="Filter models"
+          options={[...models.map((id) => ({ title: id, value: id })), { title: "Enter model ID manually", value: "" }]}
+          onSelect={(item) => (item.value ? void save(item.value) : setStep("manual"))}
+          footer={<text>Selection saves the connection and restarts the local server.</text>}
+        />
+      </Match>
+      <Match when={step() === "manual"}>
+        <DialogPrompt
+          title="Company model ID"
+          value={current?.baseURL === url ? current.model : ""}
+          description={() => (
+            <text>Enter the exact Chat Completions model ID. Submit to save and restart the local server.</text>
+          )}
+          onConfirm={save}
+        />
+      </Match>
+      <Match when={true}>
+        <DialogLayout header={<DialogHeader title="Company connection" />}>
+          <text>{step() === "loading" ? "Requesting model list…" : "Restarting local server…"}</text>
+        </DialogLayout>
+      </Match>
+    </Switch>
+  )
+}

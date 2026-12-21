@@ -1,3 +1,5 @@
+import * as Office from "@opencode/util/office"
+import { DialogCompany } from "./dialog-company"
 import { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
 import {
@@ -124,6 +126,7 @@ export function connectionSummary(integration: Pick<IntegrationInfo, "connection
 export function DialogIntegration(
   props: { onConnected?: OnIntegrationConnected; integrationID?: string; autoConnect?: boolean } = {},
 ) {
+  if (Office.enabled()) return <DialogCompany />
   const data = useData()
   const currentLocation = useLocation()
   const dialog = useDialog()

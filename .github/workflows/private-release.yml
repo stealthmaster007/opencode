@@ -37,6 +37,7 @@ jobs:
       - name: Run private-branch tests
         run: |
           (cd packages/util && bun test --only-failures src/egress.test.ts src/office.test.ts)
+          (cd packages/tui && bun test --only-failures --timeout 30000 test/component/dialog-company.test.tsx)
           (cd packages/ai && bun test --timeout 30000 --only-failures test/executor.test.ts)
           (cd packages/core && bun run test test/office-policy.test.ts test/model-rate-limit.test.ts test/provider.test.ts test/config/provider.test.ts test/shell-daemon.test.ts)
           (cd packages/cli && bun test --only-failures --timeout 30000 test/upgrade.test.ts)
@@ -120,4 +121,4 @@ jobs:
             packages/cli/dist/private-release/SHA256SUMS.txt \
             --verify-tag \
             --title "OpenCode Private v$version" \
-            --notes "ZIP containing the standalone Windows x64 TUI executable plus SHA256SUMS.txt. Company HTTPS chat endpoint only. See PRIVATE_NETWORK_POLICY.md for setup and approved shell command behavior."
+            --notes "ZIP containing the standalone Windows x64 TUI executable plus SHA256SUMS.txt. Use /connect to enter your company HTTPS endpoint and access token, discover models and save your selection. See PRIVATE_NETWORK_POLICY.md for setup and approved shell command behavior."

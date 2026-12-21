@@ -1,6 +1,6 @@
 # Private branch plan and commit review
 
-The office CLI should send model traffic only to the configured company HTTPS Chat Completions endpoint, with bearer authentication. Preserve local coding tools and allow development commands with appropriate user approval. See [setup and network boundaries](PRIVATE_NETWORK_POLICY.md).
+The office CLI sends chat traffic only to the configured company HTTPS Chat Completions endpoint with bearer authentication. Interactive `/connect` also allows authenticated model discovery at the company gateway. Preserve local coding tools and allow development commands with appropriate user approval. See [setup and network boundaries](PRIVATE_NETWORK_POLICY.md).
 
 ## Review of the 15 private commits through 1b1e9426e8
 

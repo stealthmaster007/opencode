@@ -64,3 +64,72 @@ test("office transport enforces one authenticated HTTPS chat route", () => {
   expect(result.stderr).toBe("")
   expect(result.status).toBe(0)
 })
+
+test("company discovery, credential persistence, rollback and session-only mode", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+    import assert from "node:assert/strict"
+    delete process.env.OPENCODE_COMPANY_BASE_URL
+    delete process.env.OPENCODE_COMPANY_MODEL
+    delete process.env.OPENCODE_COMPANY_API_KEY
+    let status = 200
+    let sent = 0
+    globalThis.fetch = async (request, init) => {
+      sent++
+      assert.equal(request.url,"https://gateway.example.test/v1/models")
+      assert.equal(request.method,"GET")
+      assert.equal(request.headers.get("authorization"),"Bearer fake-token")
+      assert.equal(init.redirect,"error")
+      assert.equal(init.tls.rejectUnauthorized,true)
+      return Response.json({data:[{id:"z"},{id:"a"},{id:"a"},{id:"bad id"},{}]}, {status})
+    }
+    await import("./egress-install.ts")
+    const office = await import("./office.ts")
+    const baseURL = "https://gateway.example.test/v1"
+    const input = {baseURL,model:"z",token:"fake-token"}
+    for(const bad of ["http://gateway.example.test","https://metadata.google.internal","https://a:b@example.test","https://127.0.0.1"]) {
+      await assert.rejects(office.discover(bad,input.token))
+    }
+    await assert.rejects(fetch(baseURL+"/models"),{code:"EGRESS_BLOCKED"})
+    assert.equal(sent,0)
+    assert.deepEqual(await office.discover(baseURL+"/",input.token),["a","z"])
+    status=404
+    assert.deepEqual(await office.discover(baseURL,input.token),[])
+    status=401
+    await assert.rejects(office.discover(baseURL,input.token),/refused/)
+    let saved
+    const store = { get:async()=>saved, set:async item=>{saved=item.value} }
+    assert.equal(await office.connect(input,async()=>assert.equal(process.env.OPENCODE_COMPANY_MODEL,"z"),store),true)
+    assert(!JSON.stringify(office.configuration()).includes(input.token))
+    for(const name of ["BASE_URL","MODEL","API_KEY"]) delete process.env["OPENCODE_COMPANY_"+name]
+    office.initialize()
+    await office.restore(store)
+    assert.equal(office.current().model,"z")
+    assert.equal(process.env.OPENCODE_COMPANY_API_KEY,input.token)
+    await assert.rejects(office.connect({...input,model:"other"},async()=>{throw Error()},store))
+    assert.equal(office.current().model,"z")
+    assert.equal(process.env.OPENCODE_COMPANY_MODEL,"z")
+    assert.equal(await office.connect({...input,model:"temporary"},async()=>{}, {set:async()=>{throw Error()}}),false)
+    assert.equal(office.current().model,"temporary")
+    assert.equal(JSON.parse(saved).model,"z")
+  `,
+    ],
+    { cwd: import.meta.dir, encoding: "utf8" },
+  )
+  expect(result.stderr).toBe("")
+  expect(result.status).toBe(0)
+})
+
+test.if(process.platform === "win32")("Windows credential store round-trips a test connection", async () => {
+  const credential = { service: "opencode.private.test", name: crypto.randomUUID() }
+  const value = JSON.stringify({ baseURL: "https://gateway.example.test/v1", model: "example", token: "test-only" })
+  await Bun.secrets.set({ ...credential, value })
+  try {
+    expect(await Bun.secrets.get(credential)).toBe(value)
+  } finally {
+    await Bun.secrets.delete(credential)
+  }
+})

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 
 import "@opencode/util/egress-install"
+import * as Office from "@opencode/util/office"
 import { ensurePluginRuntime } from "@opencode/plugin/runtime"
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import { Cause, Effect } from "effect"
@@ -117,6 +118,7 @@ const Handlers = Runtime.handlers(Commands, {
 })
 
 Effect.gen(function* () {
+  yield* Effect.promise(() => Office.restore())
   yield* Heap.listen
   yield* CpuProfile.listen
   yield* ShutdownDeadline.install()

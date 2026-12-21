@@ -1,3 +1,4 @@
+import { isMetadataHost } from "./metadata-host.js"
 import * as Office from "./office.js"
 export * as Egress from "./egress.js"
 
@@ -19,17 +20,6 @@ const installed = Symbol.for("opencode.egress.installed")
 
 // DNS names that cannot resolve on the public internet (RFC 6761, RFC 6762, RFC 8375, ICANN's reserved `.internal`).
 const internalSuffixes = [".localhost", ".local", ".internal", ".lan", ".home.arpa"]
-
-const metadataHosts = new Set([
-  "metadata",
-  "metadata.google.internal",
-  "metadata.goog",
-  "instance-data",
-  "instance-data.ec2.internal",
-  "metadata.azure.internal",
-  "metadata.packet.net",
-  "metadata.platformequinix.com",
-])
 
 const maxRedirects = 10
 const redirectStatuses = new Set([301, 302, 303, 307, 308])
@@ -367,10 +357,6 @@ function normalizePattern(value: string) {
     throw new TypeError(`Cloud metadata host patterns cannot be allowed: ${value}`)
   }
   return pattern
-}
-
-function isMetadataHost(name: string) {
-  return metadataHosts.has(name) || name.endsWith(".metadata.google.internal")
 }
 
 function isMetadataAddress(host: string) {
