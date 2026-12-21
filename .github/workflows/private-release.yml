@@ -34,6 +34,15 @@ jobs:
           cache: "false"
           install-flags: "--os=* --cpu=*"
 
+      - name: Typecheck private-branch packages
+        run: |
+          (cd packages/util && bun run typecheck:tsc)
+          (cd packages/schema && bun run typecheck:tsc)
+          (cd packages/ai && bun run typecheck:tsc)
+          (cd packages/core && bun run typecheck:tsc)
+          (cd packages/tui && bun run typecheck:tsc)
+          (cd packages/cli && bun run typecheck:tsc)
+
       - name: Run private-branch tests
         run: |
           (cd packages/util && bun test --only-failures src/egress.test.ts src/office.test.ts)
