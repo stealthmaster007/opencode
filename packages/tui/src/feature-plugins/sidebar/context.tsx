@@ -33,7 +33,7 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
             <>
               <text fg={theme.text.muted}>{value().tokens.toLocaleString()} tokens</text>
               <Show when={value().percent !== undefined}>
-                <text fg={theme.text.muted}>{value().percent}% used</text>
+                <text fg={theme.text.muted}>{value().percent}% of {value().limit?.toLocaleString()} used</text>
               </Show>
               <Show when={value().cacheHitPercent !== undefined}>
                 <text fg={theme.text.muted}>

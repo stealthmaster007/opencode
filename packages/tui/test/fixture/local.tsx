@@ -23,6 +23,7 @@ import { until } from "./turn"
 
 export async function renderLocal(
   input: {
+    mode?: "light" | "dark"
     models?: ModelInfo[]
     agents?: AgentInfo[]
     sessions?: SessionInfo[]
@@ -66,7 +67,7 @@ export async function renderLocal(
         <ArgsProvider {...input.args}>
           <ConfigProvider config={createTuiResolvedConfig(input.config)}>
             <Keymap.Provider>
-              <ThemeProvider mode="dark" source={{ discover: async () => ({}) }}>
+              <ThemeProvider mode={input.mode ?? "dark"} source={{ discover: async () => ({}) }}>
                 <ToastProvider>
                   <RouteProvider initialRoute={{ type: "home" }}>
                     <ClientProvider api={createApi(calls.fetch)}>

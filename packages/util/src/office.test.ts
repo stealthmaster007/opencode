@@ -17,6 +17,19 @@ test("office transport enforces one authenticated HTTPS chat route", () => {
     }
     await import("./egress-install.ts")
     const office = await import("./office.ts")
+    const diagnostic = "opencode api get /api/info 2>&1"
+    assert.equal(office.diagnostic(diagnostic), undefined)
+    office.registerCLI(["/private/bun", "/private/cli.ts"])
+    assert.deepEqual(office.diagnostic(diagnostic), {
+      program: "/private/bun",
+      args: ["/private/cli.ts", "api", "get", "/api/info"],
+    })
+    assert.equal(office.diagnostic(diagnostic + " && git push"), undefined)
+    office.registerCLI(["C:/Private CLI/opencode.exe"])
+    assert.deepEqual(office.diagnostic(diagnostic), {
+      program: "C:/Private CLI/opencode.exe",
+      args: ["api", "get", "/api/info"],
+    })
     const base = "https://gateway.example.test:8443/v1"
     const route = base + "/chat/completions"
     const auth = {method:"POST", headers:{Authorization:"Bearer fake-test-key"}}
@@ -84,7 +97,13 @@ test("company discovery, credential persistence, rollback and session-only mode"
       assert.equal(request.headers.get("authorization"),"Bearer fake-token")
       assert.equal(init.redirect,"error")
       assert.equal(init.tls.rejectUnauthorized,true)
-      return Response.json({data:[{id:"z"},{id:"a"},{id:"a"},{id:"bad id"},{}]}, {status})
+      return Response.json({data:[
+        {id:"z",context_length:131072},{id:"a"},{id:"a",limit:{context:4096}},
+        {id:"z",context_window:65536},{id:"z"},{id:"b",max_model_len:8192},
+        {id:"c",context_length:0,context_window:-1,max_output_tokens:128},
+        {id:"d",max_context_length:32768},{id:"e",context_length:1.5},
+        {id:"bad id"},null,{}
+      ]}, {status})
     }
     await import("./egress-install.ts")
     const office = await import("./office.ts")
@@ -95,7 +114,12 @@ test("company discovery, credential persistence, rollback and session-only mode"
     }
     await assert.rejects(fetch(baseURL+"/models"),{code:"EGRESS_BLOCKED"})
     assert.equal(sent,0)
-    assert.deepEqual(await office.discover(baseURL+"/",input.token),["a","z"])
+    const models = await office.discover(baseURL+"/",input.token)
+    assert.deepEqual(models,[
+      {id:"a",context:4096},{id:"b",context:8192},{id:"c"},{id:"d",context:32768},{id:"e"},{id:"z",context:65536}
+    ])
+    assert.equal(sent,1)
+    input.context=models.find(item=>item.id===input.model).context
     status=404
     assert.deepEqual(await office.discover(baseURL,input.token),[])
     status=401
@@ -104,16 +128,23 @@ test("company discovery, credential persistence, rollback and session-only mode"
     const store = { get:async()=>saved, set:async item=>{saved=item.value} }
     assert.equal(await office.connect(input,async()=>assert.equal(process.env.OPENCODE_COMPANY_MODEL,"z"),store),true)
     assert(!JSON.stringify(office.configuration()).includes(input.token))
-    for(const name of ["BASE_URL","MODEL","API_KEY"]) delete process.env["OPENCODE_COMPANY_"+name]
+    assert.equal(process.env.OPENCODE_COMPANY_CONTEXT,"65536")
+    assert.equal(office.configuration().providers.company.models.z.limit.context,65536)
+    office.initialize()
+    assert.equal(office.current().context,65536)
+    for(const name of ["BASE_URL","MODEL","API_KEY","CONTEXT"]) delete process.env["OPENCODE_COMPANY_"+name]
     office.initialize()
     await office.restore(store)
     assert.equal(office.current().model,"z")
     assert.equal(process.env.OPENCODE_COMPANY_API_KEY,input.token)
-    await assert.rejects(office.connect({...input,model:"other"},async()=>{throw Error()},store))
+    assert.equal(office.current().context,65536)
+    await assert.rejects(office.connect({...input,model:"other",context:2048},async()=>{throw Error()},store))
     assert.equal(office.current().model,"z")
     assert.equal(process.env.OPENCODE_COMPANY_MODEL,"z")
-    assert.equal(await office.connect({...input,model:"temporary"},async()=>{}, {set:async()=>{throw Error()}}),false)
+    assert.equal(process.env.OPENCODE_COMPANY_CONTEXT,"65536")
+    assert.equal(await office.connect({...input,model:"temporary",context:undefined},async()=>{}, {set:async()=>{throw Error()}}),false)
     assert.equal(office.current().model,"temporary")
+    assert.equal(process.env.OPENCODE_COMPANY_CONTEXT,undefined)
     assert.equal(JSON.parse(saved).model,"z")
   `,
     ],

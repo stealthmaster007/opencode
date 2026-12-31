@@ -6,10 +6,16 @@ The private CLI uses one OpenAI-compatible **Chat Completions** endpoint. Obtain
 
 1. Start the executable and type `/connect`. Enter the trusted company HTTPS base URL, for example `https://gateway.example.com/v1`.
 2. Paste the access token without the `Bearer` prefix. The input is masked. Press Enter to request the available models from that gateway. Press Ctrl+G instead to enter a model ID without requesting the list.
-3. Choose the model or enter its exact ID manually if the gateway does not list models. Selecting a model restarts the local server and can interrupt active tasks. Finish those tasks first.
-4. The endpoint, model and token are saved together in the operating system credential store. If secure storage is unavailable, a warning appears and the settings apply only to the current session. A previous stored connection may return next time.
+3. The picker shows the context window beside each model when the gateway reports one. Choose the model or enter its exact ID manually if the gateway does not list models. Selecting a model restarts the local server and can interrupt active tasks. Finish those tasks first.
+4. The endpoint, model, discovered context window (if available) and token are saved together in the operating system credential store. If secure storage is unavailable, a warning appears and the settings apply only to the current session. A previous stored connection may return next time.
 
 Run `/connect` again to replace a saved connection. A new endpoint always requires a new token entry. Do not put credentials in slash-command arguments or URLs. A complete environment configuration takes precedence. Remove the environment settings and restart to switch to interactive setup.
+
+### Context window discovery
+
+On interactive setup, OpenCode reads context metadata from the same authenticated `GET /models` response. It accepts positive integer values in `context_length`, `context_window`, `max_context_length`, `max_model_len`, `limit.context` or `model_info.context_window`. If several deployments share an ID, OpenCode uses the smallest reported window. The selected window takes precedence over the local context default and leaves output limits unchanged.
+
+No extra probes are sent. Gateways may return only model IDs. If no valid window is reported or you skip discovery with Ctrl+G, OpenCode uses the built-in limits below for recognized IDs and the normal defaults for other models. Reconnect through `/connect` and press Enter after the token to refresh a saved connection. Saved connections do not query the gateway on startup.
 
 ## Optional PowerShell configuration
 
@@ -28,7 +34,7 @@ try {
 }
 ```
 
-Optionally set `$env:OPENCODE_COMPANY_RPM = "30"` to limit model requests per minute in this process.
+The company provider defaults to 30 model requests per minute per process. Set `$env:OPENCODE_COMPANY_RPM` to a positive integer before launch to override it.
 
 The key is present in process memory and the launch environment. Use your company's approved secret manager where available. The shell tool filters the key variable out of its command environment. The key is never needed in chat. Restart the CLI to apply changed environment settings. Without a configured endpoint there is no model fallback. Use **Settings → Privacy → Network access** to view the endpoint and model.
 
@@ -49,3 +55,47 @@ Approved commands can download packages, run installation scripts and transmit d
 ## Verification
 
 Run `opencode-windows-x64.exe models` with the same environment. Expect only `company/your-company-model`. Verify a non-sensitive chat and check the corporate proxy logs before using confidential data. Check that rejecting an install prevents execution. The release workflow tests model listing with placeholder settings and never needs a real key.
+
+## Clean Windows install with rollback
+
+Use a private Windows x64 ZIP built from the updated branch. The old v2.6.7 executable does not include these changes. Close the old TUI. Leave company policy files, managed environment settings and credentials intact. If a service credential was exposed in a transcript, have its owner rotate it separately. Replacing the executable does not revoke credentials.
+
+Download `opencode-windows-x64.zip` and `SHA256SUMS.txt` from the same trusted private release. Open a new PowerShell window in the download directory. This installs a separate copy, checks both hashes and leaves PATH unchanged.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$install = Join-Path $env:LOCALAPPDATA 'OpenCodePrivate'
+$bin = Join-Path $install 'bin'
+$archive = 'opencode-windows-x64.zip'
+$binary = 'opencode-windows-x64.exe'
+$checksums = Get-Content -LiteralPath '.\SHA256SUMS.txt'
+function Assert-PrivateFileHash($file) {
+    $name = Split-Path -Leaf $file
+    $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+    if ($checksums -notcontains "$hash  $name") { throw "Checksum mismatch for $name" }
+}
+Assert-PrivateFileHash $archive
+if (Test-Path -LiteralPath $bin) { throw 'Choose a fresh install directory first.' }
+Expand-Archive -LiteralPath $archive -DestinationPath $bin
+$exe = Join-Path $bin $binary
+Assert-PrivateFileHash $exe
+& $exe --version
+```
+
+For a fresh profile, run the following in the same PowerShell window if your organization permits a separate profile. Skip the XDG assignments if IT manages those paths. These settings apply only to this shell and its children, including tools. They leave your existing OpenCode data, sessions and configuration in place. Explicit configuration overrides, project files and the OS credential store still apply.
+
+```powershell
+$profileRoot = Join-Path $install 'profile'
+$env:XDG_CONFIG_HOME = Join-Path $profileRoot 'config'
+$env:XDG_DATA_HOME = Join-Path $profileRoot 'data'
+$env:XDG_STATE_HOME = Join-Path $profileRoot 'state'
+$env:XDG_CACHE_HOME = Join-Path $profileRoot 'cache'
+& $exe api get /api/info
+& $exe
+```
+
+Launch from your trusted project directory. On subsequent launches set the same XDG paths and run the same executable by full path. To roll back, close this PowerShell window and launch your previous executable as usual. A connection saved through `/connect` is shared through the operating system credential store.
+
+If prompted, use `/connect` with your company HTTPS base URL, token and exact model ID. With managed settings, check the selected model under Settings → Privacy → Network access. As a fallback, the private catalog declares 1,048,576 context and 65,536 output tokens for `thinkingmachines/Inkling-2-Small`, and 262,144 context and 262,144 output tokens for `Qwen/Qwen3.8-Flash-Next`. Only the selected model is active. Actual output depends on available context and request limits. This supplies local accounting and compaction information. It does not increase the gateway's capacity. After a response with usage data, the sidebar shows the exact window and the prompt footer shows used/total tokens.
+
+The local diagnostic `opencode api get /api/info 2>&1` runs the current private executable directly. The office policy also recognizes specific inspection commands such as `git status -sb`, `git log -1`, `Get-ChildItem -Force`, `ls src` and `Get-Content README.md`. A single trailing ` 2>&1` is permitted for routine commands. Other API routes, file redirections, pipelines and command chains still require review.

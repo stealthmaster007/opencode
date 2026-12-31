@@ -5,7 +5,7 @@ import { testRender } from "@opentui/solid"
 import type { Context } from "@opencode/plugin/tui/context"
 import { SidebarContext } from "../../src/feature-plugins/sidebar/context"
 
-function context(options?: { cost?: number; tokens?: number }) {
+function context(options?: { cost?: number; tokens?: number; limit?: number }) {
   const color = RGBA.fromInts(200, 200, 200)
   return {
     theme: { text: { base: color, muted: color } },
@@ -33,7 +33,10 @@ function context(options?: { cost?: number; tokens?: number }) {
         },
       },
       location: {
-        model: { list: () => [] },
+        model: {
+          list: () =>
+            options?.limit ? [{ providerID: "provider", id: "model", limit: { context: options.limit } }] : [],
+        },
       },
     },
   } as unknown as Context
@@ -105,7 +108,14 @@ test("sidebar shows cold start, warm cache hit %, and subagent spend breakdown",
           model: {
             list: () =>
               opts.supportsCache
-                ? [{ providerID: "opencode", id: "deepseek-v4.1-flash", limit: { context: 128_000 }, cost: [{ input: 0.12, output: 0.48, cache: { read: 0.0024, write: 0 } }] }]
+                ? [
+                    {
+                      providerID: "opencode",
+                      id: "deepseek-v4.1-flash",
+                      limit: { context: 128_000 },
+                      cost: [{ input: 0.12, output: 0.48, cache: { read: 0.0024, write: 0 } }],
+                    },
+                  ]
                 : [],
           },
         },
@@ -114,7 +124,9 @@ test("sidebar shows cold start, warm cache hit %, and subagent spend breakdown",
 
   // Non-caching provider (no cache pricing and zero cache tokens) must not show a false "cold start" label.
   const noCache = await testRender(
-    () => <SidebarContext context={makeCtx({ input: 5000, cacheRead: 0, cost: 0.1, subagentCost: 0 })} sessionID="s0" />,
+    () => (
+      <SidebarContext context={makeCtx({ input: 5000, cacheRead: 0, cost: 0.1, subagentCost: 0 })} sessionID="s0" />
+    ),
     { width: 42, height: 10 },
   )
   try {
@@ -160,5 +172,20 @@ test("sidebar shows cold start, warm cache hit %, and subagent spend breakdown",
     expect(frame).toContain("$0.45 subagents")
   } finally {
     warm.renderer.destroy()
+  }
+})
+test("sidebar shows the full context window alongside the percentage", async () => {
+  const app = await testRender(
+    () => <SidebarContext context={context({ tokens: 73_400, limit: 1_048_576 })} sessionID="session" />,
+    {
+      width: 42,
+      height: 8,
+    },
+  )
+  try {
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toContain("7% of 1,048,576 used")
+  } finally {
+    app.renderer.destroy()
   }
 })

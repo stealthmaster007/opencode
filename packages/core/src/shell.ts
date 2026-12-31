@@ -1006,7 +1006,8 @@ const layer = () =>
         if (target.local) invocation.cwd = path.resolve(cwdBase, invocation.cwd)
 
         const id = Shell.ID.ascending()
-        const args = ShellSelect.args(invocation.shell, invocation.command)
+        const diagnostic = Office.enabled() && target.local ? Office.diagnostic(invocation.command) : undefined
+        const args = diagnostic?.args ?? ShellSelect.args(invocation.shell, invocation.command)
         const storagePath = target.local
           ? path.join(outputDir, `${id}.out`)
           : yield* ShellCapture.remoteStoragePath(target, invocation.cwd, location.project.id, id)
@@ -1030,7 +1031,7 @@ const layer = () =>
           status: "running",
           command: invocation.command,
           cwd: invocation.cwd,
-          shell: invocation.shell,
+          shell: diagnostic?.program ?? invocation.shell,
           file,
           metadata: input.metadata ?? {},
           time: { started: Date.now() },
@@ -1043,7 +1044,10 @@ const layer = () =>
           env: Object.fromEntries(
             Object.entries(invocation.env).filter(
               (entry): entry is [string, string] =>
-                entry[1] !== undefined && (!Office.enabled() || entry[0].toUpperCase() !== Office.keyName),
+                entry[1] !== undefined &&
+                (!Office.enabled() || entry[0].toUpperCase() !== Office.keyName) &&
+                // A diagnostic has no provider key. Do not pass a partial managed connection.
+                (!diagnostic || !entry[0].toUpperCase().startsWith("OPENCODE_COMPANY_")),
             ),
           ),
           timeout: invocation.timeout,

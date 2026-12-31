@@ -50,15 +50,17 @@ export const requests = Effect.fnUntraced(function* <E>(
     access.resolve({ path: directory, base: input.target, kind: "directory" }),
   )
   const external = FileAccess.externalDirectoryRequest([input.target, ...directories])
+  const routine =
+    Office.routineCommand(input.command) &&
+    (!input.command.trim().startsWith("opencode ") ||
+      (input.target.environment.local && Office.diagnostic(input.command)))
   const command =
     parsed.commands.length > 0 || input.once || Office.enabled()
       ? {
           action: "shell",
           resources: parsed.commands.length > 0 ? parsed.commands.map((command) => command.resource) : [input.command],
           // Keep the full invocation in the decision for redirects, pipelines and compound commands.
-          ...(Office.enabled() && !Office.routineCommand(input.command)
-            ? { metadata: { reason: "Office shell approval required" } }
-            : {}),
+          ...(Office.enabled() && !routine ? { metadata: { reason: "Office shell approval required" } } : {}),
           save: parsed.commands.map((command) => command.save),
         }
       : undefined

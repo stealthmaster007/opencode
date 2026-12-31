@@ -45,7 +45,7 @@ export function PromptFooter(props: {
     const totalCost = props.context.data.session.cost(props.sessionID)
     const subagentCost = session.parentID ? 0 : Math.max(0, totalCost - (session.cost ?? 0))
     const core = [
-      usage ? formatContextUsage(usage.tokens, usage.percent) : undefined,
+      usage ? formatContextUsage(usage.tokens, usage.percent, usage.limit) : undefined,
       totalCost > 0 ? money.format(totalCost) : undefined,
     ].filter((item): item is string => Boolean(item))
     const extras = [

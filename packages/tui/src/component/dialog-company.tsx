@@ -3,6 +3,7 @@ import { useKeyboard, usePaste } from "@opentui/solid"
 import * as Office from "@opencode/util/office"
 import { createSignal, Match, onCleanup, Switch } from "solid-js"
 import { useClient } from "../context/client"
+import { useTheme } from "../context/theme"
 import { Keymap } from "../context/keymap"
 import { DialogHeader, DialogLayout, useDialog } from "../ui/dialog"
 import { DialogAlert } from "../ui/dialog-alert"
@@ -12,6 +13,7 @@ import { useToast } from "../ui/toast"
 
 // Keep the token out of renderable text, editor undo history and selections.
 function Token(props: { url: string; submit: (value: string, manual?: boolean) => void }) {
+  const theme = useTheme().surface("dialog")
   let value = ""
   const [length, setLength] = createSignal(0)
   function update(next: string) {
@@ -51,14 +53,17 @@ function Token(props: { url: string; submit: (value: string, manual?: boolean) =
   }))
   return (
     <DialogLayout header={<DialogHeader title="Company access token" />}>
-      <text>{props.url}</text>
-      <text>{length() ? "•".repeat(Math.min(length(), 48)) : "Paste the token without the Bearer prefix"}</text>
-      <text>Enter to list models · Ctrl+G for manual ID · Ctrl+U to clear</text>
+      <text fg={theme.text.base}>{props.url}</text>
+      <text fg={theme.text.base}>
+        {length() ? "•".repeat(Math.min(length(), 48)) : "Paste the token without the Bearer prefix"}
+      </text>
+      <text fg={theme.text.base}>Enter to list models · Ctrl+G for manual ID · Ctrl+U to clear</text>
     </DialogLayout>
   )
 }
 
 export function DialogCompany() {
+  const theme = useTheme().surface("dialog")
   const dialog = useDialog()
   const client = useClient()
   const toast = useToast()
@@ -74,7 +79,7 @@ export function DialogCompany() {
   const cancel = new AbortController()
   let url = current?.baseURL ?? ""
   let token = ""
-  let models: string[] = []
+  let models: Office.DiscoveredModel[] = []
   onCleanup(() => {
     cancel.abort()
     token = ""
@@ -105,7 +110,8 @@ export function DialogCompany() {
     if (!client.restart) return toast.error(new Error("Restart support is unavailable in this client."))
     setStep("saving")
     try {
-      const saved = await Office.connect({ baseURL: url, token, model }, client.restart)
+      const context = models.find((item) => item.id === model)?.context
+      const saved = await Office.connect({ baseURL: url, token, model, context }, client.restart)
       if (!cancel.signal.aborted) dialog.clear()
       toast.show(
         saved
@@ -130,7 +136,9 @@ export function DialogCompany() {
           placeholder="https://gateway.example.com/v1"
           value={url}
           description={() => (
-            <text>Enter the HTTPS base URL including any API prefix. Use only your trusted company gateway.</text>
+            <text fg={theme.text.base}>
+              Enter the HTTPS base URL including any API prefix. Use only your trusted company gateway.
+            </text>
           )}
           onConfirm={address}
         />
@@ -142,9 +150,16 @@ export function DialogCompany() {
         <DialogSelect
           title="Select company model"
           placeholder="Filter models"
-          options={[...models.map((id) => ({ title: id, value: id })), { title: "Enter model ID manually", value: "" }]}
+          options={[
+            ...models.map(({ id, context }) => ({
+              title: id,
+              value: id,
+              description: context ? context.toLocaleString() + " context tokens" : undefined,
+            })),
+            { title: "Enter model ID manually", value: "" },
+          ]}
           onSelect={(item) => (item.value ? void save(item.value) : setStep("manual"))}
-          footer={<text>Selection saves the connection and restarts the local server.</text>}
+          footer={<text fg={theme.text.base}>Selection saves the connection and restarts the local server.</text>}
         />
       </Match>
       <Match when={step() === "manual"}>
@@ -152,14 +167,18 @@ export function DialogCompany() {
           title="Company model ID"
           value={current?.baseURL === url ? current.model : ""}
           description={() => (
-            <text>Enter the exact Chat Completions model ID. Submit to save and restart the local server.</text>
+            <text fg={theme.text.base}>
+              Enter the exact Chat Completions model ID. Submit to save and restart the local server.
+            </text>
           )}
           onConfirm={save}
         />
       </Match>
       <Match when={true}>
         <DialogLayout header={<DialogHeader title="Company connection" />}>
-          <text>{step() === "loading" ? "Requesting model list…" : "Restarting local server…"}</text>
+          <text fg={theme.text.base}>
+            {step() === "loading" ? "Requesting model list…" : "Restarting local server…"}
+          </text>
         </DialogLayout>
       </Match>
     </Switch>

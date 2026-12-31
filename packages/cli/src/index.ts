@@ -19,6 +19,7 @@ import { Npm } from "@opencode/util/npm"
 import { EffectFlock } from "@opencode/util/effect-flock"
 import { Heap } from "./heap"
 import { CpuProfile } from "./cpu-profile"
+import { selfCommand } from "./util/process"
 import { ShutdownDeadline } from "./shutdown-deadline"
 
 // Keep requests to the local service off any proxy. Bun reads lowercase `no_proxy` alone whenever it is set, so both
@@ -118,6 +119,7 @@ const Handlers = Runtime.handlers(Commands, {
 })
 
 Effect.gen(function* () {
+  Office.registerCLI(selfCommand())
   yield* Effect.promise(() => Office.restore())
   yield* Heap.listen
   yield* CpuProfile.listen

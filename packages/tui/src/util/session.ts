@@ -68,6 +68,7 @@ export function contextUsage(
   const cacheHitPercent = hasCacheSupport ? SessionTurn.cacheHitPercent(last.tokens) : undefined
   return {
     tokens,
+    limit: model?.limit.context,
     percent: model?.limit.context ? Math.round((tokens / model.limit.context) * 100) : undefined,
     promptTokens,
     cacheRead: Math.max(0, last.tokens.cache.read),
@@ -76,8 +77,8 @@ export function contextUsage(
   }
 }
 
-export function formatContextUsage(tokens: number, percent?: number) {
-  const value = Locale.number(tokens)
+export function formatContextUsage(tokens: number, percent?: number, limit?: number) {
+  const value = limit ? `${Locale.number(tokens)}/${Locale.number(limit)}` : Locale.number(tokens)
   return percent === undefined ? value : `${value} (${percent}%)`
 }
 
