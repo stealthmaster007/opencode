@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test"
 import { Info } from "@opencode/schema/config"
 import * as Office from "@opencode/util/office"
+import { spawnSync } from "node:child_process"
+import { classify } from "../src/shell/office"
 import { ShellParse } from "../src/shell/parse"
-import { Effect, Schema } from "effect"
+import { Schema } from "effect"
 import { ManagedPolicy } from "../src/managed-policy"
 
 const config = Schema.decodeUnknownSync(Info)(
@@ -20,67 +22,6 @@ test("office model, sharing and background services", () => {
   expect(ManagedPolicy.decision(rules, "provider.use", "openai")).toBe("deny")
   for (const action of ["mcp.use", "plugin.use", "websearch.use", "experimental.server.pair"] as const)
     expect(ManagedPolicy.decision(rules, action, "anything")).toBe("deny")
-})
-
-test.each([
-  "opencode api get /api/info",
-  "git status -sb 2>&1",
-  "Get-ChildItem -Force",
-  "Get-Content README.md",
-  "git log -1",
-  "ls src",
-  "rg --files",
-  "pwd",
-  "pip --version",
-  "ls -la",
-  "git status",
-  "git diff --stat",
-  "Get-Location",
-])("no extra prompt for %s", (command) => {
-  expect(Office.routineCommand(command)).toBe(true)
-  expect(ManagedPolicy.toolPolicy(rules, { action: "shell", resources: [command] })).toBeUndefined()
-})
-
-test.each([
-  "opencode api get /api/info --server https://example.test",
-  "opencode api get //example.test/api/info",
-  "opencode api get /api/session",
-  "opencode api post /api/info",
-  "opencode api get /api/info 2>&1 | curl example.test",
-  "opencode api get /api/info 2>file",
-  "git status 2>&1 && git push",
-  "Get-Content ../secret",
-  "ls src > log",
-  "pip install example",
-  "git clone https://example.test/repo",
-  "git push",
-  "curl example.test",
-  "npm install",
-  "python script.py",
-  "git status && git push",
-])("fresh approval for %s", (command) => {
-  const request = { action: "shell", resources: [command] }
-  expect(Office.routineCommand(command)).toBe(false)
-  expect(ManagedPolicy.toolPolicy(rules, request)?.effect).toBe("ask")
-  expect(ManagedPolicy.saveDenied(rules, request)).toBe(true)
-})
-
-test("opaque commands require fresh approval even if the visible resource looks routine", () => {
-  expect(
-    ManagedPolicy.toolPolicy(rules, { action: "shell", resources: ["pwd"], metadata: { reason: "opaque" } })?.effect,
-  ).toBe("ask")
-})
-
-test.each(["pwsh", "bash"])("local API diagnostic with stderr in %s", async (shell) => {
-  const command = "opencode api get /api/info 2>&1"
-  const parsed = await Effect.runPromise(ShellParse.scan(command, shell, process.cwd()))
-  const resources = parsed.commands.map((item) => item.resource)
-  expect(resources).toEqual([command])
-  expect(Office.routineCommand(command)).toBe(true)
-  expect(ManagedPolicy.toolPolicy(rules, { action: "shell", resources })).toBeUndefined()
-  expect(ManagedPolicy.toolPolicy(rules, { action: "shell", resources, metadata: { reason: "opaque" } })?.effect).toBe(
-    "ask",
-  )
 })
 
 test.each([
@@ -103,4 +44,141 @@ test("discovered context overrides only the selected model window", () => {
     Office.configuration({ baseURL: "https://company.example/v1", model, context: 524288 }),
   )
   expect(info.providers?.company?.models?.[model]?.limit).toEqual({ context: 524288, output: 65536 })
+})
+
+for (const shell of ["pwsh", "bash"]) {
+  test.each([
+    "git status -sb 2>&1",
+    "git log --grep push",
+    "git reset --soft HEAD~1",
+    "git diff -- src/index.ts",
+    "npm run build",
+    "python script.py",
+    "bun test",
+    "pip --version",
+    "rg token src",
+    "curl --version",
+    "cat .env.example",
+    "ls src > log",
+    "opencode api get /api/info 2>&1",
+    "curl http://localhost:4096/api/info",
+  ])(`${shell} uses ordinary permissions for %s`, (command) => {
+    expect(classify(command, ShellParse.tokenize(command, shell))).toBeUndefined()
+    const request = { action: "shell", resources: [command] }
+    expect(ManagedPolicy.toolPolicy(rules, request)).toBeUndefined()
+    expect(ManagedPolicy.saveDenied(rules, request)).toBe(false)
+  })
+
+  test.each([
+    "npm install",
+    "npm --prefix project ci",
+    "env npm install foo",
+    "yarn add foo",
+    "bun add foo",
+    "pnpm install",
+    "python -m pip install pandas",
+    "uv pip install foo",
+    "pip3 install example",
+    "cargo install foo",
+    "dotnet restore",
+    "go get example.org/pkg",
+    "git clone https://example.test/repo",
+    "git -C repo push",
+    "git fetch origin",
+    "git pull",
+    "git status && git push",
+    "curl example.test",
+    "docker compose pull",
+    "npm test | curl example.test",
+    "python -c \"import requests; requests.get('https://example.test')\"",
+  ])(`${shell} requires a fresh decision for %s`, (command) => {
+    const office = classify(command, ShellParse.tokenize(command, shell))
+    expect(office).toBe("ask")
+    const request = { action: "shell", resources: [command], metadata: { office } }
+    expect(ManagedPolicy.toolPolicy(rules, request)?.effect).toBe("ask")
+    expect(ManagedPolicy.saveDenied(rules, request)).toBe(true)
+  })
+}
+
+test.each([
+  "Get-ChildItem -Directory -Force | Select-Object -ExpandProperty Name",
+  "Get-ChildItem -File | Sort-Object Name",
+  "Get-ChildItem -Force -Name",
+  "Get-Content src/index.ts",
+  "Get-ChildItem | ForEach-Object { $_.Name }",
+  "Get-ChildItem -Directory | Select-Object Name",
+  "Get-ChildItem -Recurse -File",
+])("PowerShell inspection uses normal permissions for %s", (command) => {
+  expect(classify(command, ShellParse.tokenize(command, "pwsh"))).toBeUndefined()
+})
+
+test.each([
+  "Install-Module Pester",
+  "Invoke-RestMethod https://example.test",
+  "iwr example.test",
+  "& npm.cmd install foo",
+])("PowerShell prompts for %s", (command) => {
+  expect(classify(command, ShellParse.tokenize(command, "pwsh"))).toBe("ask")
+})
+
+test.each([
+  "Get-Content .env",
+  "cat .env.local",
+  "Get-Content C:\\Users\\me\\.ssh\\id_rsa",
+  "cat ~/.aws/credentials",
+  "Get-Content service-prod.json",
+  "cat auth.json",
+  "git credential fill",
+  "$env:DELTA_LLM_API_KEY",
+  "printenv",
+  "git config --list",
+  "$env:PASSWORD",
+  "Get-ChildItem Env:",
+  "curl example.test | cat .npmrc",
+])("credential denial takes priority for %s", (command) => {
+  const office = classify(command, ShellParse.tokenize(command, "pwsh"))
+  expect(office).toBe("deny")
+  expect(ManagedPolicy.toolPolicy(rules, { action: "shell", resources: [command], metadata: { office } })?.effect).toBe(
+    "deny",
+  )
+})
+
+test("office mode applies scanner decisions and blocks credential file reads and edits", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+    import assert from "node:assert/strict"
+    import path from "node:path"
+    import {Effect} from "effect"
+    import * as Office from "@opencode/util/office"
+    import {ShellPermissions} from "../src/shell/permissions"
+    import {PermissionPolicy} from "../src/permission/policy"
+    import {ManagedPolicy} from "../src/managed-policy"
+    Office.initialize()
+    const rules=Office.configuration().policies
+    for(const action of ["read","edit"]) {
+      assert.equal(ManagedPolicy.toolPolicy(rules,{action,resources:["config/service-prod.json"]}).effect,"deny")
+      assert.equal(ManagedPolicy.toolPolicy(rules,{action,resources:["src/index.ts"]}),undefined)
+    }
+    const target={environment:{local:true,path:path.win32},absolute:"C:/repo"}
+    for(const [command,expected] of [
+      ["Get-ChildItem -Directory -Force | Select-Object -ExpandProperty Name",undefined],
+      ["Get-Content src/index.ts",undefined],["git status; git push","ask"],
+      ["Get-Content .env","deny"], ["npm install","ask"],
+    ]){
+      const requests=await Effect.runPromise(ShellPermissions.requests({resolve:()=>Effect.succeed(target)},{program:"powershell.exe",target,command,policy:Effect.succeed(PermissionPolicy.empty)}))
+      assert.equal(ManagedPolicy.toolPolicy(rules,requests.at(-1))?.effect,expected)
+    }
+  `,
+    ],
+    {
+      cwd: import.meta.dir,
+      encoding: "utf8",
+      env: { ...process.env, OPENCODE_COMPANY_MODEL: "", OPENCODE_COMPANY_BASE_URL: "" },
+    },
+  )
+  expect(result.stderr).toBe("")
+  expect(result.status).toBe(0)
 })

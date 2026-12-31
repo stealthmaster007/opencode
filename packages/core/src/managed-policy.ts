@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 export * as ManagedPolicy from "./managed-policy.js"
 
 import { Document, type Entry } from "@opencode/schema/config"
@@ -63,6 +64,13 @@ export function toolPolicy<Policy extends ConfigPolicy.Info>(
     )
     .find((policy) => policy?.effect === "deny")
   if (denied) return denied
+  const office = request.action === "shell" ? request.metadata?.office : undefined
+  if (
+    office === "deny" ||
+    (Office.enabled() && ["read", "edit"].includes(request.action) && request.resources.some(Office.sensitivePath))
+  )
+    return { effect: "deny" as const, message: "Access to sensitive credentials is blocked in office mode." }
+  if (office === "ask") return { effect: "ask" as const, message: undefined }
   const autoDenied = request.resources.some(
     (resource) =>
       match(policies, "experimental.tool.auto", `${request.action}:${resource}`, {
@@ -91,6 +99,7 @@ function opaqueShellDenied(policies: readonly ConfigPolicy.Info[], action: "tool
 
 /** True when `experimental.permission.save` denies saving or replaying approvals for the request. */
 export function saveDenied(policies: readonly ConfigPolicy.Info[], request: ToolRequest, options?: EvaluateOptions) {
+  if (request.action === "shell" && request.metadata?.office === "ask") return true
   return [...request.resources, ...(request.save ?? [])].some(
     (resource) =>
       match(policies, "experimental.permission.save", `${request.action}:${resource}`, {

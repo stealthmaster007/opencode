@@ -9,7 +9,7 @@ export function DialogEgress(props: { onClose?: () => void }) {
   return (
     <DialogSelect
       title="Company network access"
-      description="Only authenticated company chat and model discovery are enabled. Approved shell commands use the computer's network."
+      description="Only authenticated company chat and model discovery are enabled. Shell commands use the computer's network."
       renderFilter={false}
       options={company ? [{ title: company.baseURL, value: company.model, description: company.model }] : []}
       emptyView={

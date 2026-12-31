@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 export * as GrepTool from "./grep.js"
 
 import type { Context } from "@opencode/plugin/effect/plugin"
@@ -132,15 +133,17 @@ export const Plugin = {
                 }),
               )
               return {
-                matches: result.items.map((match) =>
-                  FileSystem.Match.make({
-                    ...match,
-                    entry: FileSystem.Entry.make({
-                      ...match.entry,
-                      path: RelativePath.make(path.relative(location.directory, path.resolve(cwd, match.entry.path))),
+                matches: result.items
+                  .filter((match) => !Office.enabled() || !Office.sensitivePath(path.resolve(cwd, match.entry.path)))
+                  .map((match) =>
+                    FileSystem.Match.make({
+                      ...match,
+                      entry: FileSystem.Entry.make({
+                        ...match.entry,
+                        path: RelativePath.make(path.relative(location.directory, path.resolve(cwd, match.entry.path))),
+                      }),
                     }),
-                  }),
-                ),
+                  ),
                 truncated: result.truncated,
                 maxBytes: Config.latest(yield* config.entries(), "tool_output")?.max_bytes,
               }

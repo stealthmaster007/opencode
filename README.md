@@ -1,3 +1,58 @@
+# OpenCode Private for Windows x64
+
+The `private` branch connects the terminal app to one company-provided, OpenAI-compatible HTTPS gateway. Use the Windows ZIP below. The upstream installation commands install a different build.
+
+[Download v2.6.9](https://github.com/stealthmaster007/opencode/releases/download/private-v2.6.9/opencode-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/stealthmaster007/opencode/releases/download/private-v2.6.9/SHA256SUMS.txt) · [All releases](https://github.com/stealthmaster007/opencode/releases)
+
+## Install and connect with `LLM_API_KEY`
+
+1. Download the ZIP and checksums from the same release. Compare the ZIP's SHA-256 hash with its entry in `SHA256SUMS.txt` before extracting it into a fresh folder.
+2. Open PowerShell in the extracted folder. If your company supplies the token as `LLM_API_KEY`, check that the shell can read it without printing its value.
+
+   ```powershell
+   -not [string]::IsNullOrWhiteSpace($env:LLM_API_KEY)
+   ```
+
+   If this returns `False`, use your approved credential setup and open a new terminal. When it returns `True`, launch `.\opencode-windows-x64.exe` from that shell.
+3. Run `/connect` and enter the company HTTPS base URL, including its API prefix, such as `/v1`. Verify the address before sending credentials.
+4. At the token prompt, press **Ctrl+E** for environment variable mode. Press **Ctrl+U** to clear the prefilled name, then type **`LLM_API_KEY`**. Enter only the variable name. Keep the token value out of chat and configuration files.
+5. Press **Enter** to list models and select one. If the gateway does not support listing, use **Ctrl+G** at the token prompt to enter the model ID manually.
+
+When secure storage is available, OpenCode saves the variable name with the connection settings and reads the token on launch. After rotating the token, restart from a shell with the updated environment. If IT manages the connection, the managed settings take precedence over `/connect`.
+
+## Context windows and requests
+
+The picker displays context sizes reported by the gateway's `/models` response. Run `/connect` again to refresh saved metadata. If the gateway returns only IDs, these local defaults apply.
+
+| Model | Context tokens | Output token limit |
+| --- | ---: | ---: |
+| `thinkingmachines/Inkling-2-Small` | 1,048,576 | 65,536 |
+| `Qwen/Qwen3.8-Flash-Next` | 262,144 | 262,144 |
+
+Actual output depends on remaining context and request caps. The default is 30 model requests per minute per process. Set `OPENCODE_COMPANY_RPM` before launch to change it.
+
+### Changing the model or request rate
+
+The private CLI ignores the `providers` and `model` sections of `opencode.jsonc`. You do not need to recreate that file. Run `/connect` again to choose the active model. When secure storage is available the same selection loads on the next launch. Managed installations use the [complete environment configuration](PRIVATE_NETWORK_POLICY.md#optional-powershell-configuration) instead.
+
+To change just the request rate for this PowerShell session, restart OpenCode from the same window. This example sets 20 requests per minute while keeping your saved connection.
+
+```powershell
+$env:OPENCODE_COMPANY_RPM = "20"
+.\opencode-windows-x64.exe
+```
+
+## Privacy, permissions and upgrades
+
+The private CLI restricts remote model traffic to the configured gateway and disables sharing, external plugins, MCP and web tools. Local commands, pipelines, edits, scripts and builds use OpenCode's standard permissions. The private policy prompts for recognized dependency installs and external network commands, and blocks recognized credential access. Local file deletion and Git resets can run without prompting. Scripts and subprocesses retain host access. See the [permission guide](PRIVATE_NETWORK_POLICY.md#shell-commands-and-trust-boundary) for examples and limitations.
+
+To upgrade, close the old app, verify the new download and launch the new executable by its full path. For a separate profile that preserves your sessions, follow [Clean Windows install with rollback](PRIVATE_NETWORK_POLICY.md#clean-windows-install-with-rollback). See the [company gateway guide](PRIVATE_NETWORK_POLICY.md) for authentication, discovery and network troubleshooting.
+
+---
+
+<details>
+<summary>Upstream OpenCode documentation and installation instructions</summary>
+
 <p align="center">
   <a href="https://opencode.ai">
     <picture>
@@ -114,3 +169,5 @@ If you are working on a project that's related to OpenCode and is using "opencod
 ---
 
 **Join our community** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
+
+</details>

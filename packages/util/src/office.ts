@@ -21,8 +21,23 @@ export const defaultTokenEnv = "DELTA_LLM_API_KEY"
 const protectedNames = new Set([keyName, defaultTokenEnv])
 let launchKey: string | undefined
 
-export function isTokenVariable(name: string) {
+export function isConfiguredKey(name: string) {
   return protectedNames.has(name.toUpperCase())
+}
+
+export function isTokenVariable(name: string) {
+  return (
+    isConfiguredKey(name) ||
+    (active && /(?:^|_)(?:API_KEY|ACCESS_KEY|SECRET_ACCESS_KEY|TOKEN|PASSWORD|PRIVATE_KEY|CLIENT_SECRET)$/i.test(name))
+  )
+}
+
+// Match path components in tool resources and literal shell arguments.
+export function sensitivePath(value: string) {
+  const path = value.replaceAll("\\", "/")
+  return /(?:^|[\s/="'<>:])(?:[\w.-]*\.env(?!\.example\b)(?:\.[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.ssh|\.aws|\.gnupg|id_(?:rsa|ed25519|ecdsa|dsa)|auth\.json|service(?:-[\w.-]+)?\.json|credentials(?:\.json)?|[^\s/]+\.(?:pem|pfx|p12|key))(?=$|[\s/"';|&)])/i.test(
+    path,
+  )
 }
 
 export function resolveToken(access: Access) {
@@ -227,58 +242,6 @@ export async function discover(raw: string, value: string, signal?: AbortSignal)
 
 // Exact commands only. Never infer safety from a program name or the first word.
 const diagnostics = ["opencode api get /api/info", "opencode api GET /api/info", "opencode --version"]
-const routine = [
-  ...diagnostics,
-  "pwd",
-  "git --version",
-  "python --version",
-  "python3 --version",
-  "pip --version",
-  "pip3 --version",
-  "node --version",
-  "node -v",
-  "bun --version",
-  "ls",
-  "ls -l",
-  "ls -a",
-  "ls -la",
-  "ls -al",
-  "dir",
-  "Get-Location",
-  "Get-ChildItem",
-  "Get-ChildItem -Force",
-  "Get-ChildItem -Name",
-  "ls -Force",
-  "rg --files",
-  "git status -sb",
-  "git log -1",
-  "git log -1 --oneline",
-  "git log --oneline -5",
-  "git log --oneline -10",
-  "git status",
-  "git status -s",
-  "git status --short",
-  "git status --porcelain",
-  "git diff",
-  "git diff --stat",
-  "git diff --name-only",
-  "git diff --cached",
-  "git diff --staged",
-  "git branch",
-  "git branch --show-current",
-  "git rev-parse HEAD",
-  "git ls-files",
-  "git diff --cached --stat",
-  "git diff --cached --name-only",
-  ...["src", "test", "tests", "packages", "docs"].flatMap((dir) => [
-    "ls " + dir,
-    "ls -la " + dir,
-    "dir " + dir,
-    "Get-ChildItem " + dir,
-  ]),
-  ...["README.md", "package.json", "tsconfig.json"].flatMap((file) => ["cat " + file, "Get-Content " + file]),
-].flatMap((command) => [command, command + " 2>&1"])
-
 let cli: readonly string[] | undefined
 export function registerCLI(command: readonly string[]) {
   cli = command
@@ -292,10 +255,6 @@ export function diagnostic(command: string) {
   const [program, ...args] = cli ?? []
   if (!program) return
   return { program, args: [...args, ...raw.split(" ").slice(1)] }
-}
-
-export function routineCommand(command: string) {
-  return routine.includes(command.trim())
 }
 
 const modelLimits = new Map([
@@ -318,14 +277,7 @@ export function configuration(company = endpoint) {
         "websearch.use",
         "experimental.server.pair",
       ].map((action) => ({ action, resource: "*", effect: "deny" })),
-      { action: "experimental.tool.auto", resource: "shell:*", effect: "deny" },
-      ...routine.map((command) => ({
-        action: "experimental.tool.auto",
-        resource: "shell:" + command,
-        effect: "allow",
-      })),
       { action: "tool.use", resource: "webfetch:*", effect: "deny" },
-      { action: "experimental.permission.save", resource: "shell:*", effect: "deny" },
       ...(company ? [{ action: "provider.use", resource: "company", effect: "allow" }] : []),
     ],
     ...(company && {

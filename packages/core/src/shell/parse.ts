@@ -144,21 +144,28 @@ const THREE_PAIR = new Set([
   "yarn run",
 ])
 
+export function tokenize(command: string, shell: string) {
+  if (ShellSelect.ps(shell)) return ShellScan.scanPowerShell(command)
+  const name = ShellSelect.name(shell)
+  return ShellScan.scan(command, name === "bash" || name === "zsh" ? name : "posix")
+}
+
 export function scan(
   command: string,
   shell: string,
   cwd: string,
-  options: { readonly home?: string | null; readonly path?: path.PlatformPath } = {},
+  options: {
+    readonly home?: string | null
+    readonly path?: path.PlatformPath
+    readonly scanned?: ShellScan.Result
+  } = {},
 ): Effect.Effect<Result, OpaqueError> {
   // A non-local environment's home is not this server's, so `~` there is left as written for locating to resolve there.
   const home = options.home === null ? undefined : (options.home ?? os.homedir())
   const rules = options.path ?? path
   return Effect.gen(function* () {
     const powershell = ShellSelect.ps(shell)
-    const shellName = ShellSelect.name(shell)
-    const scanned = powershell
-      ? ShellScan.scanPowerShell(command)
-      : ShellScan.scan(command, shellName === "bash" || shellName === "zsh" ? shellName : "posix")
+    const scanned = options.scanned ?? tokenize(command, shell)
     if (scanned.kind === "opaque") return yield* new OpaqueError({ reason: scanned.reason })
 
     const output: Result = { commands: [], directories: [] }

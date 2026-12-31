@@ -5,6 +5,7 @@ import { Global } from "@opencode/util/global"
 import { Effect, Result, Schema } from "effect"
 import { FileAccess } from "../file-access.js"
 import { PermissionPolicy } from "../permission/policy.js"
+import { classify } from "./office.js"
 import { ShellParse } from "./parse.js"
 
 export class UnverifiableError extends Schema.TaggedError<UnverifiableError>()("ShellPermissions.UnverifiableError", {
@@ -26,11 +27,17 @@ export const requests = Effect.fnUntraced(function* <E>(
     readonly policy: Effect.Effect<PermissionPolicy.Policy, E>
   },
 ) {
+  const tokens = ShellParse.tokenize(input.command, input.program)
+  const office = Office.enabled() ? classify(input.command, tokens) : undefined
+  if (office === "deny") {
+    return [{ action: "shell", resources: [input.command], save: undefined, metadata: { office } }]
+  }
   const scanned = yield* Effect.result(
     ShellParse.scan(input.command, input.program, input.target.absolute, {
       // The server's home is where a local `~` points, which a bare `os.homedir()` can miss.
       home: input.target.environment.local ? Global.Path.home : null,
       path: input.target.environment.path,
+      scanned: tokens,
     }),
   )
   if (Result.isFailure(scanned)) {
@@ -41,7 +48,12 @@ export const requests = Effect.fnUntraced(function* <E>(
     // is never saved as a pattern.
     return [
       { action: "external_directory", resources: ["*"], save: undefined },
-      { action: "shell", resources: [input.command], save: undefined, metadata: { reason: scanned.failure.reason } },
+      {
+        action: "shell",
+        resources: [input.command],
+        save: undefined,
+        metadata: { reason: scanned.failure.reason, ...(office && { office }) },
+      },
     ]
   }
   const parsed = scanned.success
@@ -50,17 +62,12 @@ export const requests = Effect.fnUntraced(function* <E>(
     access.resolve({ path: directory, base: input.target, kind: "directory" }),
   )
   const external = FileAccess.externalDirectoryRequest([input.target, ...directories])
-  const routine =
-    Office.routineCommand(input.command) &&
-    (!input.command.trim().startsWith("opencode ") ||
-      (input.target.environment.local && Office.diagnostic(input.command)))
   const command =
-    parsed.commands.length > 0 || input.once || Office.enabled()
+    parsed.commands.length > 0 || input.once || office
       ? {
           action: "shell",
           resources: parsed.commands.length > 0 ? parsed.commands.map((command) => command.resource) : [input.command],
-          // Keep the full invocation in the decision for redirects, pipelines and compound commands.
-          ...(Office.enabled() && !routine ? { metadata: { reason: "Office shell approval required" } } : {}),
+          ...(office && { metadata: { office } }),
           save: parsed.commands.map((command) => command.save),
         }
       : undefined

@@ -52,9 +52,16 @@ The key is present in process memory and the launch environment. Use your compan
 
 ## Shell commands and trust boundary
 
-The model proposes commands. OpenCode applies local permission rules. Exact routine commands such as `pwd`, `ls -la`, `git status` and `git diff` need no additional office approval. Existing stricter rules can still apply. Other shell tool commands require a fresh decision, including package installs, clones, scripts, pipelines and builds. Unattended execution fails when approval is required.
+The private CLI follows the normal OpenCode agent and session permissions for local work. The default Build agent can run directory listings, PowerShell pipelines, local Git commands, scripts, builds, tests and file edits without an additional office prompt. This includes local operations that can delete files or discard work. Use a trusted checkout and keep backups. Stricter user or organization rules still apply.
 
-Approved commands can download packages, run installation scripts and transmit data using the computer's normal network access. Review the entire command and the repository before approving it. Local developer tools, Git helpers, formatters, language servers and other subprocesses can have their own networking. Only work in trusted projects. This application policy cannot guarantee machine-wide isolation. Enforce any mandatory destination limits through company network controls.
+The office policy adds two kinds of approval requests.
+
+- **Dependency installs** include commands such as `npm ci`, `pip install` and `Install-Module`.
+- **External network operations** include commands such as `git fetch`, `git push`, `curl example.org` and `Invoke-RestMethod`.
+
+Recognized operations require a fresh decision, including when found in a pipeline. Unattended requests fail when approval is required. The CLI blocks recognized credential access, including direct reads of `.env`, private keys, `auth.json` and `service-prod.json`. It filters protected token variables from shell environments. The company gateway restrictions remain in effect.
+
+The scanner checks the proposed command text. It cannot reliably detect connections or file reads inside scripts, aliases, build tools or other subprocesses. Those tools use the computer's normal network and filesystem access. Keep company firewall, DLP and operating system protections in place.
 
 ## Verification
 
@@ -102,4 +109,4 @@ Launch from your trusted project directory. On subsequent launches set the same 
 
 If prompted, use `/connect` with your company HTTPS base URL, token and exact model ID. With managed settings, check the selected model under Settings → Privacy → Network access. As a fallback, the private catalog declares 1,048,576 context and 65,536 output tokens for `thinkingmachines/Inkling-2-Small`, and 262,144 context and 262,144 output tokens for `Qwen/Qwen3.8-Flash-Next`. Only the selected model is active. Actual output depends on available context and request limits. This supplies local accounting and compaction information. It does not increase the gateway's capacity. After a response with usage data, the sidebar shows the exact window and the prompt footer shows used/total tokens.
 
-The local diagnostic `opencode api get /api/info 2>&1` runs the current private executable directly. The office policy also recognizes specific inspection commands such as `git status -sb`, `git log -1`, `Get-ChildItem -Force`, `ls src` and `Get-Content README.md`. A single trailing ` 2>&1` is permitted for routine commands. Other API routes, file redirections, pipelines and command chains still require review.
+The local diagnostic `opencode api get /api/info 2>&1` runs the current private executable directly. To check local inspection behavior, ask the Build agent to list folders with `Get-ChildItem -Directory -Force | Select-Object -ExpandProperty Name`.
