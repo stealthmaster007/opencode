@@ -1045,7 +1045,7 @@ const layer = () =>
             Object.entries(invocation.env).filter(
               (entry): entry is [string, string] =>
                 entry[1] !== undefined &&
-                (!Office.enabled() || entry[0].toUpperCase() !== Office.keyName) &&
+                (!Office.enabled() || !Office.isTokenVariable(entry[0])) &&
                 // A diagnostic has no provider key. Do not pass a partial managed connection.
                 (!diagnostic || !entry[0].toUpperCase().startsWith("OPENCODE_COMPANY_")),
             ),

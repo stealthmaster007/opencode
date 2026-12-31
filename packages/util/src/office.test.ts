@@ -164,3 +164,48 @@ test.if(process.platform === "win32")("Windows credential store round-trips a te
     await Bun.secrets.delete(credential)
   }
 })
+
+test("environment token references survive restart and rotation without persisting the value", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+    import assert from "node:assert/strict"
+    const office = await import("./office.ts")
+    const reset = () => {
+      for (const name of ["MODEL","BASE_URL","API_KEY","TOKEN_ENV","CONTEXT"]) delete process.env["OPENCODE_COMPANY_"+name]
+      office.initialize()
+    }
+    reset()
+    const input = {baseURL:"https://gateway.example.test/v1", model:"team", tokenEnv:"TEST_OFFICE_ACCESS_KEY"}
+    let saved
+    const store = {get:async()=>saved,set:async item=>{saved=item.value}}
+    delete process.env.TEST_OFFICE_ACCESS_KEY
+    assert.throws(()=>office.resolveToken(input),/missing/)
+    assert.throws(()=>office.resolveToken({tokenEnv:"$env:NAME"}),/variable name/)
+    process.env.TEST_OFFICE_ACCESS_KEY="synthetic-one"
+    await office.connect(input,async()=>{},store)
+    assert.equal(office.isTokenVariable("test_office_access_key"),true)
+    assert.equal(process.env.OPENCODE_COMPANY_API_KEY,"synthetic-one")
+    assert.equal(JSON.parse(saved).tokenEnv,input.tokenEnv)
+    assert(!saved.includes("synthetic-one"))
+    assert.throws(()=>office.resolveToken({tokenEnv:office.keyName}),/missing/)
+    office.initialize()
+    assert(office.isTokenVariable(input.tokenEnv))
+    reset()
+    process.env.TEST_OFFICE_ACCESS_KEY="synthetic-two"
+    await office.restore(store)
+    assert.equal(process.env.OPENCODE_COMPANY_API_KEY,"synthetic-two")
+    reset()
+    delete process.env.TEST_OFFICE_ACCESS_KEY
+    await office.restore(store)
+    assert.equal(office.current(),undefined)
+    assert.equal(process.env.OPENCODE_COMPANY_API_KEY,undefined)
+  `,
+    ],
+    { cwd: import.meta.dir, encoding: "utf8" },
+  )
+  expect(result.stderr).toBe("")
+  expect(result.status).toBe(0)
+})

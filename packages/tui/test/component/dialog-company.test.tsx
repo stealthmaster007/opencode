@@ -29,6 +29,8 @@ test.each(["light", "dark"] as const)("company setup uses readable %s text and m
 
 test("company model picker shows discovered windows without guessing missing values", async () => {
   await using setup = await renderLocal({})
+  const original = process.env.DELTA_LLM_API_KEY
+  process.env.DELTA_LLM_API_KEY = "synthetic-token"
   const discover = spyOn(Office, "discover").mockResolvedValue([{ id: "alpha", context: 131072 }, { id: "beta" }])
   try {
     setup.dialog.replace(() => <DialogCompany />)
@@ -39,13 +41,18 @@ test("company model picker shows discovered windows without guessing missing val
     await setup.mockInput.typeText("https://gateway.example.test/v1")
     setup.mockInput.pressEnter()
     await setup.renderOnce()
-    await setup.mockInput.typeText("fake-token")
+    setup.mockInput.pressKey("e", { ctrl: true })
+    await setup.renderOnce()
+    expect(setup.captureCharFrame()).toContain("Token environment variable")
+    expect(setup.captureCharFrame()).toContain("DELTA_LLM_API_KEY")
+    expect(setup.captureCharFrame()).not.toContain("synthetic-token")
     setup.mockInput.pressEnter()
     await until(async () => {
       await setup.renderOnce()
       return setup.captureCharFrame().includes("Select company model")
     })
     expect(discover).toHaveBeenCalledTimes(1)
+    expect(discover.mock.calls[0]?.[1]).toBe("synthetic-token")
     const frame = setup.captureCharFrame()
     expect(frame).toContain("alpha")
     expect(frame).toContain("beta")
@@ -53,5 +60,7 @@ test("company model picker shows discovered windows without guessing missing val
     expect(frame).not.toContain("fake-token")
   } finally {
     discover.mockRestore()
+    if (original === undefined) delete process.env.DELTA_LLM_API_KEY
+    else process.env.DELTA_LLM_API_KEY = original
   }
 })

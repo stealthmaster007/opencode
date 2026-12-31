@@ -1,3 +1,4 @@
+import * as Office from "@opencode/util/office"
 import { Config } from "effect"
 
 // Every environment variable the CLI reads, in one place. Consumers yield
@@ -17,7 +18,7 @@ export function session() {
     Object.entries(process.env).filter(
       (entry): entry is [string, string] =>
         entry[1] !== undefined &&
-        entry[0].toUpperCase() !== "OPENCODE_COMPANY_API_KEY" &&
+        !Office.isTokenVariable(entry[0]) &&
         entry[0] !== "OPENCODE_PASSWORD" &&
         entry[0] !== "OPENCODE_SERVER_PASSWORD",
     ),

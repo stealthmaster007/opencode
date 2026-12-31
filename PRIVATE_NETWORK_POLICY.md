@@ -5,11 +5,15 @@ The private CLI uses one OpenAI-compatible **Chat Completions** endpoint. Obtain
 ## Connect in the TUI
 
 1. Start the executable and type `/connect`. Enter the trusted company HTTPS base URL, for example `https://gateway.example.com/v1`.
-2. Paste the access token without the `Bearer` prefix. The input is masked. Press Enter to request the available models from that gateway. Press Ctrl+G instead to enter a model ID without requesting the list.
+2. Press **Ctrl+E** at the token prompt to use the environment variable `DELTA_LLM_API_KEY`. Verify the displayed gateway URL before pressing Enter. Use Ctrl+U to clear the name and type another variable name without a shell prefix. Alternatively, stay in masked mode and paste your token without the `Bearer` prefix. Press Enter to request the available models from that gateway. Press Ctrl+G instead to enter a model ID without requesting the list.
 3. The picker shows the context window beside each model when the gateway reports one. Choose the model or enter its exact ID manually if the gateway does not list models. Selecting a model restarts the local server and can interrupt active tasks. Finish those tasks first.
-4. The endpoint, model, discovered context window (if available) and token are saved together in the operating system credential store. If secure storage is unavailable, a warning appears and the settings apply only to the current session. A previous stored connection may return next time.
+4. The operating system credential store saves the endpoint, model, discovered context window (if available) and either the variable name or the pasted token. In variable mode the token value is never written to that store. If secure storage is unavailable, a warning appears and the settings apply only to the current session. A previous stored connection may return next time.
 
-Run `/connect` again to replace a saved connection. A new endpoint always requires a new token entry. Do not put credentials in slash-command arguments or URLs. A complete environment configuration takes precedence. Remove the environment settings and restart to switch to interactive setup.
+Run `/connect` again to replace a saved connection. A new endpoint requires choosing a credential again. Do not put credentials in slash-command arguments or URLs. A complete environment configuration takes precedence. Remove the environment settings and restart to switch to interactive setup.
+
+### Environment variable access
+
+Launch OpenCode from a shell that already has the variable. On Windows, check availability without displaying the value using `-not [string]::IsNullOrWhiteSpace($env:DELTA_LLM_API_KEY)`. Restart OpenCode from an updated shell after rotating the token. If a saved variable is missing or empty, the connection remains inactive. Run `/connect` again after correcting the environment. The token is still present in process memory. OpenCode filters `DELTA_LLM_API_KEY` from session and shell environments and configuration substitution from startup. Other variable names receive those protections once selected.
 
 ### Context window discovery
 

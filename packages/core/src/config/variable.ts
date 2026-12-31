@@ -27,7 +27,7 @@ type SubstituteInput = ParseSource & {
 
 const replaceEnv = (text: string, env: Record<string, string | undefined> | undefined, escape: boolean) =>
   text.replace(/\{env:([^}]+)\}/g, (_, name: string) => {
-    if (Office.enabled() && name.toUpperCase() === Office.keyName) return ""
+    if (Office.enabled() && Office.isTokenVariable(name)) return ""
     const value = (env?.[name] ?? process.env[name]) || ""
     return escape ? JSON.stringify(value).slice(1, -1) : value
   })

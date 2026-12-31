@@ -12,13 +12,16 @@ import { DialogSelect } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
 
 // Keep the token out of renderable text, editor undo history and selections.
-function Token(props: { url: string; submit: (value: string, manual?: boolean) => void }) {
+function Token(props: { url: string; submit: (value: Office.Access, manual?: boolean) => void }) {
   const theme = useTheme().surface("dialog")
+  const [variable, setVariable] = createSignal(false)
+  const [name, setName] = createSignal("")
   let value = ""
   const [length, setLength] = createSignal(0)
   function update(next: string) {
     value = next
     setLength(value.length)
+    setName(variable() ? value : "")
   }
   onCleanup(() => {
     value = ""
@@ -34,28 +37,44 @@ function Token(props: { url: string; submit: (value: string, manual?: boolean) =
     else return
     event.preventDefault()
   })
-  const submit = () => {
-    if (value) props.submit(value)
+  const submit = (manual = false) => {
+    if (value) props.submit(variable() ? { tokenEnv: value } : { token: value }, manual)
   }
   Keymap.createLayer(() => ({
     mode: "modal",
     commands: [
-      { bind: "return", title: "Discover models", group: "Dialog", run: submit },
+      { bind: "return", title: "Discover models", group: "Dialog", run: () => submit() },
+      {
+        bind: "ctrl+e",
+        title: "Toggle token source",
+        group: "Dialog",
+        run: () => {
+          setVariable(!variable())
+          update(variable() ? Office.defaultTokenEnv : "")
+        },
+      },
       {
         bind: "ctrl+g",
         title: "Enter model ID",
         group: "Dialog",
         run: () => {
-          if (value) props.submit(value, true)
+          submit(true)
         },
       },
     ],
   }))
   return (
-    <DialogLayout header={<DialogHeader title="Company access token" />}>
+    <DialogLayout header={<DialogHeader title={variable() ? "Token environment variable" : "Company access token"} />}>
       <text fg={theme.text.base}>{props.url}</text>
       <text fg={theme.text.base}>
-        {length() ? "•".repeat(Math.min(length(), 48)) : "Paste the token without the Bearer prefix"}
+        {variable()
+          ? name() || "Variable name only, e.g. COMPANY_API_TOKEN"
+          : length()
+            ? "•".repeat(Math.min(length(), 48))
+            : "Paste the token without the Bearer prefix"}
+      </text>
+      <text fg={theme.text.base}>
+        {variable() ? "Ctrl+E to paste a token instead" : "Ctrl+E to use an environment variable"}
       </text>
       <text fg={theme.text.base}>Enter to list models · Ctrl+G for manual ID · Ctrl+U to clear</text>
     </DialogLayout>
@@ -78,11 +97,11 @@ export function DialogCompany() {
   const [step, setStep] = createSignal<"url" | "token" | "loading" | "models" | "manual" | "saving">("url")
   const cancel = new AbortController()
   let url = current?.baseURL ?? ""
-  let token = ""
+  let access: Office.Access = { token: "" }
   let models: Office.DiscoveredModel[] = []
   onCleanup(() => {
     cancel.abort()
-    token = ""
+    access = { token: "" }
   })
   function address(value: string) {
     try {
@@ -92,11 +111,12 @@ export function DialogCompany() {
       toast.error(error)
     }
   }
-  async function discover(value: string, manual = false) {
-    token = value
-    if (manual) return setStep("manual")
-    setStep("loading")
+  async function discover(value: Office.Access, manual = false) {
     try {
+      const token = Office.resolveToken(value)
+      access = value
+      if (manual) return setStep("manual")
+      setStep("loading")
       models = await Office.discover(url, token, cancel.signal)
       if (!cancel.signal.aborted) setStep(models.length ? "models" : "manual")
     } catch (error) {
@@ -111,7 +131,7 @@ export function DialogCompany() {
     setStep("saving")
     try {
       const context = models.find((item) => item.id === model)?.context
-      const saved = await Office.connect({ baseURL: url, token, model, context }, client.restart)
+      const saved = await Office.connect({ baseURL: url, ...access, model, context }, client.restart)
       if (!cancel.signal.aborted) dialog.clear()
       toast.show(
         saved

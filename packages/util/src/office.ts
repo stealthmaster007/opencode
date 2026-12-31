@@ -15,7 +15,31 @@ export function current() {
 }
 
 const credential = { service: "opencode.private.company", name: "gateway" }
-type Connection = { baseURL: string; model: string; token: string; context?: number }
+export type Access = { token: string } | { tokenEnv: string }
+type Connection = { baseURL: string; model: string; context?: number } & Access
+export const defaultTokenEnv = "DELTA_LLM_API_KEY"
+const protectedNames = new Set([keyName, defaultTokenEnv])
+let launchKey: string | undefined
+
+export function isTokenVariable(name: string) {
+  return protectedNames.has(name.toUpperCase())
+}
+
+export function resolveToken(access: Access) {
+  if (!("tokenEnv" in access)) return validateToken(access.token)
+  const name = access.tokenEnv
+  if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+    throw new Error("Enter only the environment variable name, for example COMPANY_API_TOKEN.")
+  const normalized = name.toUpperCase()
+  if (/^OPENCODE_(PASSWORD|SERVER_PASSWORD|COMPANY_(BASE_URL|MODEL|CONTEXT|RPM|TOKEN_ENV))$/.test(normalized))
+    throw new Error("Choose a dedicated token variable instead of a reserved OpenCode setting.")
+  // The canonical key is overwritten when a connection is activated. Never reuse a
+  // pasted or restored token as a launch credential for another gateway.
+  const value = normalized === keyName ? launchKey : Object.hasOwn(process.env, name) ? process.env[name] : undefined
+  if (!value?.trim()) throw new Error("Token variable missing or empty. Set it before launching OpenCode.")
+  protectedNames.add(normalized)
+  return validateToken(value)
+}
 type Store = Pick<typeof Bun.secrets, "get" | "set">
 let fromEnvironment = false
 const discoveries = new WeakSet<Request>()
@@ -83,13 +107,14 @@ function validate(input: Connection) {
   return {
     baseURL: url,
     model,
-    token: validateToken(input.token),
+    ...("tokenEnv" in input ? { tokenEnv: input.tokenEnv } : { token: validateToken(input.token) }),
     context: validContext(input.context) ? input.context : undefined,
   }
 }
 
 function activate(input: Connection) {
-  const { baseURL, model, token, context } = validate(input)
+  const { baseURL, model, context } = validate(input)
+  const token = resolveToken(input)
   const limit = process.env.OPENCODE_COMPANY_RPM?.trim()
   const requestsPerMinute = limit ? Number(limit) : undefined
   if (requestsPerMinute !== undefined && (!Number.isSafeInteger(requestsPerMinute) || requestsPerMinute < 1))
@@ -97,6 +122,8 @@ function activate(input: Connection) {
   process.env.OPENCODE_COMPANY_BASE_URL = baseURL
   process.env.OPENCODE_COMPANY_MODEL = model
   process.env[keyName] = token
+  if ("tokenEnv" in input) process.env.OPENCODE_COMPANY_TOKEN_ENV = input.tokenEnv
+  else delete process.env.OPENCODE_COMPANY_TOKEN_ENV
   // The standalone server inherits the selected model and its window on restart.
   if (context) process.env.OPENCODE_COMPANY_CONTEXT = String(context)
   else delete process.env.OPENCODE_COMPANY_CONTEXT
@@ -104,6 +131,9 @@ function activate(input: Connection) {
 }
 
 export function initialize() {
+  launchKey = process.env[keyName]
+  const source = process.env.OPENCODE_COMPANY_TOKEN_ENV
+  if (source) protectedNames.add(source.toUpperCase())
   active = true
   endpoint = undefined
   const baseURL = process.env.OPENCODE_COMPANY_BASE_URL ?? ""
@@ -134,6 +164,7 @@ export async function connect(input: Connection, restart: () => Promise<void>, s
   const next = validate(input)
   const previous = endpoint
   const token = process.env[keyName]
+  const source = process.env.OPENCODE_COMPANY_TOKEN_ENV
   activate(next)
   try {
     await restart()
@@ -144,6 +175,7 @@ export async function connect(input: Connection, restart: () => Promise<void>, s
       OPENCODE_COMPANY_MODEL: previous?.model,
       OPENCODE_COMPANY_CONTEXT: previous?.context?.toString(),
       [keyName]: token,
+      OPENCODE_COMPANY_TOKEN_ENV: source,
     })) {
       if (value === undefined) delete process.env[key]
       else process.env[key] = value
