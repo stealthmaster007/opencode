@@ -4,49 +4,121 @@ The `private` branch connects the terminal app to one company-provided, OpenAI-c
 
 [Download v2.6.9](https://github.com/stealthmaster007/opencode/releases/download/private-v2.6.9/opencode-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/stealthmaster007/opencode/releases/download/private-v2.6.9/SHA256SUMS.txt) · [All releases](https://github.com/stealthmaster007/opencode/releases)
 
-## Install and connect with `LLM_API_KEY`
+[Install](#install-or-upgrade) · [Connect](#connect-with-llm_api_key) · [Settings](#where-settings-come-from) · [Models](#choose-the-default-model) · [RPM](#change-requests-per-minute) · [Permissions](#what-needs-approval) · [Troubleshooting](#troubleshooting)
 
-1. Download the ZIP and checksums from the same release. Compare the ZIP's SHA-256 hash with its entry in `SHA256SUMS.txt` before extracting it into a fresh folder.
-2. Open PowerShell in the extracted folder. If your company supplies the token as `LLM_API_KEY`, check that the shell can read it without printing its value.
+## Install or upgrade
+
+1. Close the previous Windows TUI. Download the ZIP and `SHA256SUMS.txt` from the **same release**.
+2. Open PowerShell in the download directory. This checks the archive, extracts it into a new folder, checks the executable and displays the installed version.
 
    ```powershell
-   -not [string]::IsNullOrWhiteSpace($env:LLM_API_KEY)
+   & {
+       $ErrorActionPreference = 'Stop'
+       $zip = 'opencode-windows-x64.zip'
+       $bin = 'opencode-windows-x64.exe'
+       $folder = Join-Path $env:LOCALAPPDATA 'OpenCodePrivate\2.6.9'
+       $checksums = Get-Content -LiteralPath '.\SHA256SUMS.txt'
+       function Assert-ReleaseHash($path) {
+           $name = Split-Path -Leaf $path
+           $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+           if ($checksums -notcontains "$hash  $name") { throw "Checksum mismatch for $name" }
+       }
+       Assert-ReleaseHash $zip
+       if (Test-Path -LiteralPath $folder) { throw 'Choose an empty destination first.' }
+       Expand-Archive -LiteralPath $zip -DestinationPath $folder
+       $exe = Join-Path $folder $bin
+       Assert-ReleaseHash $exe
+       & $exe --version
+   }
    ```
 
-   If this returns `False`, use your approved credential setup and open a new terminal. When it returns `True`, launch `.\opencode-windows-x64.exe` from that shell.
-3. Run `/connect` and enter the company HTTPS base URL, including its API prefix, such as `/v1`. Verify the address before sending credentials.
-4. At the token prompt, press **Ctrl+E** for environment variable mode. Press **Ctrl+U** to clear the prefilled name, then type **`LLM_API_KEY`**. Enter only the variable name. Keep the token value out of chat and configuration files.
-5. Press **Enter** to list models and select one. If the gateway does not support listing, use **Ctrl+G** at the token prompt to enter the model ID manually.
+3. Expect `2.6.9`. For a normal upgrade, keep your existing profile. For a **clean install** with separate sessions and settings, follow [Clean Windows install with rollback](PRIVATE_NETWORK_POLICY.md#clean-windows-install-with-rollback) instead. A new profile still shares Windows Credential Manager and inherits environment settings. Leave IT-managed files in place.
 
-When secure storage is available, OpenCode saves the variable name with the connection settings and reads the token on launch. After rotating the token, restart from a shell with the updated environment. If IT manages the connection, the managed settings take precedence over `/connect`.
+## Connect with `LLM_API_KEY`
 
-## Context windows and requests
+Open PowerShell in a trusted project directory. The examples use `LLM_API_KEY` as the name of an existing environment variable. Substitute the name your company provides. Check that it is present without displaying its value.
 
-The picker displays context sizes reported by the gateway's `/models` response. Run `/connect` again to refresh saved metadata. If the gateway returns only IDs, these local defaults apply.
+```powershell
+-not [string]::IsNullOrWhiteSpace($env:LLM_API_KEY)
+```
 
-| Model | Context tokens | Output token limit |
+If the result is `False`, use your approved credential setup and open a new PowerShell window. If it is `True`, launch the installed executable from that window.
+
+```powershell
+$exe = Join-Path $env:LOCALAPPDATA 'OpenCodePrivate\2.6.9\opencode-windows-x64.exe'
+& $exe
+```
+
+1. Type **`/connect`**. Enter the company HTTPS base URL including the API prefix, for example `https://gateway.example.test/api/v1`. Replace this example with the approved URL. OpenCode appends the route itself.
+2. **Verify the hostname and path.** Press **Ctrl+E** at the token prompt, then **Ctrl+U** to clear the prefilled name. Type just **`LLM_API_KEY`**. The `$env:` prefix belongs only in PowerShell. If you prefer masked token entry, stay in the original prompt and omit the `Bearer` prefix.
+3. Press **Enter** to request the model list. To skip discovery and enter the exact ID manually, use **Ctrl+G** instead.
+4. Select your model. This saves the connection and restarts the local server, so finish active tasks first. Check **Settings → Privacy → Network access** for the active gateway and model.
+
+In variable mode, the credential store saves the variable name. OpenCode reads its value at launch. In masked entry mode, the credential store saves the token itself. If secure storage fails, the new connection lasts only for this session and the old saved connection may return next time.
+
+## Where settings come from
+
+**You do not need to recreate `opencode.jsonc`.** The private CLI ignores its `providers` and `model` sections, including any rate limit under `custom-openai-compatible`. Other supported local settings can still apply. The CLI builds the active `company` provider at startup.
+
+| Setting | Interactive setup | Environment-managed setup |
+| --- | --- | --- |
+| Gateway | URL entered in `/connect` | `OPENCODE_COMPANY_BASE_URL` |
+| Credential | Variable name or masked token | `OPENCODE_COMPANY_API_KEY` |
+| Default model | Single model selected in `/connect` | `OPENCODE_COMPANY_MODEL` |
+| Requests per minute | `OPENCODE_COMPANY_RPM`, default 30 | Same |
+| Context window | Saved discovery result, then built-in defaults | `OPENCODE_COMPANY_CONTEXT`, then built-in defaults |
+
+**Precedence matters.** Setting either the company URL or model activates managed setup. Supply the URL, model and API key together. A partial configuration can prevent startup. With all three present, the environment takes precedence over the saved connection and disables interactive changes. Setting just the RPM leaves interactive setup available. See [managed PowerShell setup](PRIVATE_NETWORK_POLICY.md#optional-powershell-configuration).
+
+## Choose the default model
+
+Run `/connect` and select the model you want. The private CLI makes that model the **only active model**. It restores the saved selection next time. To switch from Inkling to Qwen, run `/connect` again and choose Qwen. For a managed installation, change the managed model ID and restart, following your IT policy.
+
+Discovery reads the context window from the gateway's authenticated `GET /models` response. It uses no extra probes. Run `/connect` again with **Enter** to refresh saved metadata. If the gateway returns only IDs or you skip discovery, the following defaults apply to these exact IDs.
+
+| Model ID | Context tokens | Catalog output limit |
 | --- | ---: | ---: |
 | `thinkingmachines/Inkling-2-Small` | 1,048,576 | 65,536 |
 | `Qwen/Qwen3.8-Flash-Next` | 262,144 | 262,144 |
 
-Actual output depends on remaining context and request caps. The default is 30 model requests per minute per process. Set `OPENCODE_COMPANY_RPM` before launch to change it.
+The sidebar shows the exact window after a response with usage data. For example, **7% of 1,048,576 used** means the session has consumed about 7% of a 1M window. Discovery changes only the context value. Remaining space, the client's 256,000-token request cap and gateway limits can reduce output. Setting a larger local value cannot increase server capacity.
 
-### Changing the model or request rate
+## Change requests per minute
 
-The private CLI ignores the `providers` and `model` sections of `opencode.jsonc`. You do not need to recreate that file. Run `/connect` again to choose the active model. When secure storage is available the same selection loads on the next launch. Managed installations use the [complete environment configuration](PRIVATE_NETWORK_POLICY.md#optional-powershell-configuration) instead.
-
-To change just the request rate for this PowerShell session, restart OpenCode from the same window. This example sets 20 requests per minute while keeping your saved connection.
+The default is **30 RPM per process**. To set 20 RPM, close OpenCode and run these commands in one PowerShell window. The saved gateway and model remain selected.
 
 ```powershell
-$env:OPENCODE_COMPANY_RPM = "20"
-.\opencode-windows-x64.exe
+$env:OPENCODE_COMPANY_RPM = '20'
+& "$env:LOCALAPPDATA\OpenCodePrivate\2.6.9\opencode-windows-x64.exe"
 ```
 
-## Privacy, permissions and upgrades
+Use a positive whole number. The assignment lasts for the current shell and its children. For a persistent user setting, if permitted, run `[Environment]::SetEnvironmentVariable('OPENCODE_COMPANY_RPM', '20', 'User')` and reopen your terminal. To remove that user override, use `$null` in place of `'20'` and reopen the terminal. Separate processes have separate counters. The gateway can enforce a lower shared quota.
 
-The private CLI restricts remote model traffic to the configured gateway and disables sharing, external plugins, MCP and web tools. Local commands, pipelines, edits, scripts and builds use OpenCode's standard permissions. The private policy prompts for recognized dependency installs and external network commands, and blocks recognized credential access. Local file deletion and Git resets can run without prompting. Scripts and subprocesses retain host access. See the [permission guide](PRIVATE_NETWORK_POLICY.md#shell-commands-and-trust-boundary) for examples and limitations.
+## What needs approval
 
-To upgrade, close the old app, verify the new download and launch the new executable by its full path. For a separate profile that preserves your sessions, follow [Clean Windows install with rollback](PRIVATE_NETWORK_POLICY.md#clean-windows-install-with-rollback). See the [company gateway guide](PRIVATE_NETWORK_POLICY.md) for authentication, discovery and network troubleshooting.
+Version 2.6.9 removes the private branch's exact command allowlist. The table describes the default Build agent. Explicit agent, session or organization rules can still require approval or deny an action.
+
+| Behavior | Examples |
+| --- | --- |
+| Standard OpenCode permissions | Folder listings including hidden folders, PowerShell pipelines, project reads and edits, local Git operations, scripts, builds and tests |
+| Fresh approval for recognized installs | `npm ci`, `pip install`, `bun add`, `Install-Module` |
+| Fresh approval for recognized external network operations | `git fetch`, `git push`, external `curl` and `Invoke-RestMethod` requests |
+| Block recognized credential access | Direct reads of `.env`, `service-prod.json`, `auth.json`, private keys and protected token variables |
+
+**Local changes can be destructive.** File deletion or a Git reset may run without a prompt. Keep backups and review changes. Commands that need approval fail if no one is present to approve them.
+
+The private CLI restricts remote model calls to the configured HTTPS gateway and turns off sharing, external plugins, MCP and web tools. Prompts, relevant files and tool results can be sent to that gateway. The shell scanner checks command text. It cannot see every file read or network request inside a program, script or alias. Keep company network and endpoint controls in place. See the [network policy](PRIVATE_NETWORK_POLICY.md#network-behavior).
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Old approval prompts persist | Run the installed executable by full path with `--version`. Check for an older copy with `Get-Command opencode -All`. |
+| The token is missing after rotation | Open a fresh terminal, repeat the presence check and launch from that same window. Never print the token. |
+| The selected model keeps reverting | Check for managed settings or a secure-storage warning. Run `& $exe models` to list the active model after setting `$exe` as shown above. |
+| Model listing is unavailable | Check the HTTPS prefix, certificate and permissions. Use **Ctrl+G** if your gateway supports chat without model listing. |
+| The context size is missing | Reconnect using **Enter**. Check the exact model ID and [supported metadata fields](PRIVATE_NETWORK_POLICY.md#context-window-discovery). |
+| Local API diagnostics are needed | Use `& $exe api get /api/info`. Keep credential files and tokens out of support transcripts. |
 
 ---
 
